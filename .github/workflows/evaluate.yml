@@ -1,0 +1,93 @@
+name: Evaluate models
+
+# Runs the model harness with an open model on the runner itself. Nothing leaves the machine, as it would be in a chip
+# company. Every shard is an independent machine with its own model server.
+on:
+  workflow_dispatch:
+    inputs:
+      suite: {description: "debug or verilog", default: debug, type: choice, options: [debug, verilog]}
+      model: {description: "model to evaluate", default: gpt-oss-20b, type: choice, options: [gpt-oss-20b, nemotron-3.5-bolt-e4b, qwen3.5-9b]}
+      modes: {description: "debug modes", default: "log,trace,agent"}
+      shards: {description: "number of machines", default: "12"}
+      limit: {description: "tasks per machine (empty: all)", default: ""}
+
+permissions:
+  contents: read
+
+env:
+  OSS_CAD: "2026-12-24"
+  LLAMA: b13705
+  VERILOG_EVAL: c498220d0a52248f8e3fdffe279075215bde2da6
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.list.outputs.shards }}
+    steps:
+      - id: list
+        run: echo "shards=$(seq -s, 1 ${{ inputs.shards }} | sed 's/.*/[&]/')" >> "$GITHUB_OUTPUT"
+
+  shard:
+    needs: plan
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    env:
+      MODEL: ${{ inputs.model }}
+      SLACKLINE_TOOLS: /opt/oss-cad-suite
+      PYTHONPATH: src
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the EDA tools and the model server
+        run: |
+          curl -fsSL "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/$OSS_CAD/oss-cad-suite-linux-arm64-${OSS_CAD//-/}.tgz" | sudo tar -xz -C /opt
+          curl -fsSL "https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA/llama-$LLAMA-bin-ubuntu-arm64.tar.gz" | sudo tar -xz -C /opt
+          git clone -q https://github.com/NVlabs/verilog-eval && git -C verilog-eval checkout -q "$VERILOG_EVAL"
+          df -h / /mnt 2>/dev/null; free -g; nproc
+      - name: Start the model
+        run: |
+          case "$MODEL" in
+            gpt-oss-20b) repo=ggml-org/gpt-oss-20b-GGUF file=gpt-oss-20b-MXFP4.gguf options='{"chat_template_kwargs":{"reasoning_effort":"low"},"max_tokens":4096}';;
+            nemotron-3.5-bolt-e4b) repo=unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF file=NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL.gguf options='{"max_tokens":4096}';;
+            qwen3.5-9b) repo=unsloth/Qwen3.5-9B-GGUF file=Qwen3.5-9B-Q4_0.gguf options='{"chat_template_kwargs":{"enable_thinking":false},"max_tokens":2048}';;
+          esac
+          echo "SLACKLINE_LLM_OPTIONS=$options" >> "$GITHUB_ENV"
+          curl -fsSL --retry 5 -o model.gguf "https://huggingface.co/$repo/resolve/main/$file"
+          server=$(find /opt -name llama-server -type f | head -1)
+          LD_LIBRARY_PATH=$(dirname "$server") nohup "$server" -m model.gguf -c 16384 -np 1 --jinja --host 127.0.0.1 --port 8080 > server.log 2>&1 &
+          for i in $(seq 90); do curl -fs http://127.0.0.1:8080/health && break; sleep 3; done
+      - name: Evaluate
+        run: >
+          python3 -m slackline.cli eval ${{ inputs.suite }} --model "$MODEL" --modes "${{ inputs.modes }}"
+          --shard ${{ matrix.shard }}/${{ inputs.shards }} ${{ inputs.limit && format('--limit {0}', inputs.limit) || '' }}
+          --out "${{ inputs.suite }}-$MODEL-${{ matrix.shard }}.jsonl"
+      - if: always()
+        run: grep -E 'print_timing.*(prompt eval|  eval)|tg =' server.log | tail -5; tail -3 server.log
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ${{ inputs.suite }}-${{ inputs.model }}-${{ matrix.shard }}
+          path: "*.jsonl"
+
+  summary:
+    needs: shard
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: {path: parts, merge-multiple: true}
+      - run: |
+          cat parts/*.jsonl > "${{ inputs.suite }}-${{ inputs.model }}.jsonl"
+          PYTHONPATH=src python3 -m slackline.cli summarize parts/*.jsonl --out summary.json
+          { echo '```json'; cat summary.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.suite }}-${{ inputs.model }}-all
+          path: |
+            ${{ inputs.suite }}-${{ inputs.model }}.jsonl
+            summary.json

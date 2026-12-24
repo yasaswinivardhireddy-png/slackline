@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+/verilog-eval/
+*.gguf
+*.vcd
+/slackline.db*
+/build/
+obj_dir/
