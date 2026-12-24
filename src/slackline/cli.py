@@ -181,6 +181,39 @@ def cmd_eval(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_signoff(args: argparse.Namespace) -> int:
+    """Measures accepted PPA ideas again with OpenSTA and gate-level power, and proves them once more."""
+    studies = []
+    for row in (json.loads(line) for path in args.files for line in Path(path).read_text(encoding="utf-8").splitlines()):
+        design = rtl.load(ROOT / "designs" / "ppa" / row["design"])
+        changed = design.with_rtl(row["rtl"])
+        base, best = ppa.measure(design, signoff=True), ppa.measure(changed, signoff=True)
+        proof = formal.equivalent(changed, design.rtl, timeout=300)
+        accepted = [i for i in row["ideas"] if i["status"] == "improved"]
+        study = {
+            "design": row["design"], "goal": row["goal"], "model": row["model"], "ideas": len(row["ideas"]), "accepted": len(accepted),
+            "proof": proof.status, "base": base.as_dict(), "best": best.as_dict(),
+            "area_change": round(ideas.change(best.area_um2, base.area_um2), 1),
+            "delay_change": round(ideas.change(best.delay_ps, base.delay_ps), 1),
+            "power_change": round(ideas.change(best.power_uw or 0, base.power_uw or 0), 1),
+            "idea": accepted[-1]["text"] if accepted else "", "rtl": row["rtl"] if accepted else "",
+        }  # fmt: skip
+        studies.append(study)
+        shown = ("design", "goal", "proof", "area_change", "delay_change", "power_change")
+        print({k: study[k] for k in shown}, flush=True)
+    studies.sort(key=lambda s: (s["goal"], s["design"]))
+    gains = {goal: sorted(s[f"{goal}_change"] for s in studies if s["goal"] == goal) for goal in ("area", "delay")}
+    report = {
+        "library": "ASAP7 7 nm, typical corner", "studies": studies,
+        "ideas_tried": sum(s["ideas"] for s in studies), "ideas_accepted": sum(s["accepted"] for s in studies),
+        "mean_change": {goal: round(sum(v) / len(v), 1) for goal, v in gains.items() if v},
+        "best_change": {goal: v[0] for goal, v in gains.items() if v},
+    }  # fmt: skip
+    Path(args.out).write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8", newline="\n")
+    print({k: v for k, v in report.items() if k != "studies"})
+    return 0 if all(s["proof"] == "proven" for s in studies) else 1
+
+
 def cmd_summarize(args: argparse.Namespace) -> int:
     rows = [json.loads(line) for path in args.files for line in Path(path).read_text(encoding="utf-8").splitlines()]
     text = json.dumps(evals.summarize(rows), indent=1)
@@ -248,6 +281,9 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--limit", type=int)
     s.add_argument("--out", default="results.jsonl")
     model_arguments(s)
+    s = add("signoff", cmd_signoff)
+    s.add_argument("files", nargs="+", help="results of the ppa benchmark")
+    s.add_argument("--out", default="ppa.json")
     s = add("summarize", cmd_summarize)
     s.add_argument("files", nargs="+")
     s.add_argument("--out")
