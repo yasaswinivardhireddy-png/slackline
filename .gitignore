@@ -10,3 +10,6 @@ __pycache__/
 /slackline.db*
 /build/
 obj_dir/
+/pdk/
+/data/
+/adapters/

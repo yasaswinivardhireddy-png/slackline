@@ -50,17 +50,17 @@ def _decl(kind: str, port: Port, suffix: str = "") -> str:
 def _stimulus(port: Port) -> str:
     """Single bits get a bias that changes every 32 cycles; wider inputs mix random values with corner cases."""
     if port.width == 1:
-        return f"      {port.name} = (($urandom(seed) & 7) < bias_{port.name});"
+        return f"      {port.name} = (($urandom(tb_seed) & 7) < tb_bias_{port.name});"
     words = (port.width + 31) // 32
-    rnd = "{" + ", ".join(["$urandom(seed)"] * words) + "}"
+    rnd = "{" + ", ".join(["$urandom(tb_seed)"] * words) + "}"
     ones = "{" + f"{port.width}" + "{1'b1}}"
     return (
-        f"      case ($urandom(seed) & 15)\n"
+        f"      case ($urandom(tb_seed) & 15)\n"
         f"        0: {port.name} = 0;\n"
         f"        1: {port.name} = {ones};\n"
-        f"        2: {port.name} = 1 << ($urandom(seed) % {port.width});\n"
+        f"        2: {port.name} = 1 << ($urandom(tb_seed) % {port.width});\n"
         f"        3: {port.name} = {ones} >> 1;\n"
-        f"        4: {port.name} = $urandom(seed) & 3;\n"
+        f"        4: {port.name} = $urandom(tb_seed) & 3;\n"
         f"        5: {port.name} = {port.name};\n"
         f"        default: {port.name} = {rnd};\n"
         f"      endcase"
@@ -70,13 +70,13 @@ def _stimulus(port: Port) -> str:
 def testbench(design: Design, cycles: int, seed: int, dump: bool = True) -> str:
     """Generated testbench. Inputs change on the falling edge and outputs are compared 4 ns later."""
     bits = [p for p in design.inputs if p.width == 1]
-    lines = ["`timescale 1ns/1ps", "module tb;", "  integer seed, cycle, first, errors;"]
+    lines = ["`timescale 1ns/1ps", "module tb;", "  integer tb_seed, tb_cycle, tb_first, tb_errors;"]
     if design.clock:
         lines.append(f"  reg {design.clock};")
     if design.reset:
         lines.append(f"  reg {design.reset};")
     lines += [_decl("reg", p) for p in design.inputs]
-    lines += [f"  integer bias_{p.name};" for p in bits]
+    lines += [f"  integer tb_bias_{p.name};" for p in bits]
     for p in design.outputs:
         lines += [_decl("wire", p), _decl("wire", p, "_expected")]
     shared = [p.name for p in design.ports if p.direction == "input"]
@@ -85,7 +85,7 @@ def testbench(design: Design, cycles: int, seed: int, dump: bool = True) -> str:
     lines += [f"  {design.name} dut ({dut});", f"  {design.name}{REF} ref_model ({ref});"]
 
     active, idle = ("1'b0", "1'b1") if design.reset_active_low else ("1'b1", "1'b0")
-    lines += ["  initial begin", f"    seed = {seed}; first = -1; errors = 0;"]
+    lines += ["  initial begin", f"    tb_seed = {seed}; tb_first = -1; tb_errors = 0;"]
     if design.clock:
         lines.append(f"    {design.clock} = 1'b0;")
     if design.reset:
@@ -94,34 +94,34 @@ def testbench(design: Design, cycles: int, seed: int, dump: bool = True) -> str:
     if dump:
         # The internals of the reference model are never dumped, so they cannot leak into a debug session.
         lines += ['    $dumpfile("wave.vcd");', "    $dumpvars(1, tb);", "    $dumpvars(0, dut);"]
-    lines.append(f"    for (cycle = 0; cycle < {cycles}; cycle = cycle + 1) begin")
-    lines.append("      if (cycle % 32 == 0) begin")
-    lines += [f"        bias_{p.name} = 1 + ($urandom(seed) % 7);" for p in bits]
+    lines.append(f"    for (tb_cycle = 0; tb_cycle < {cycles}; tb_cycle = tb_cycle + 1) begin")
+    lines.append("      if (tb_cycle % 32 == 0) begin")
+    lines += [f"        tb_bias_{p.name} = 1 + ($urandom(tb_seed) % 7);" for p in bits]
     lines.append("      end")
     if design.reset:
-        lines.append(f"      {design.reset} = (cycle < 2 || ($urandom(seed) & 255) == 0) ? {active} : {idle};")
+        lines.append(f"      {design.reset} = (tb_cycle < 2 || ($urandom(tb_seed) & 255) == 0) ? {active} : {idle};")
     lines += [_stimulus(p) for p in design.inputs]
     lines.append("      #4;")
     if design.clock:
-        lines.append("      if (cycle > 0) begin")
+        lines.append("      if (tb_cycle > 0) begin")
     else:
         lines.append("      begin")
     for p in design.outputs:
         lines += [
             f"        if ((^{p.name}_expected) !== 1'bx && {p.name} !== {p.name}_expected) begin",
-            "          if (first < 0) first = cycle;",
-            "          errors = errors + 1;",
+            "          if (tb_first < 0) tb_first = tb_cycle;",
+            "          tb_errors = tb_errors + 1;",
             f'          $display("MISMATCH cycle=%0d signal={p.name} expected=%h got=%h", '
-            f"cycle, {p.name}_expected, {p.name});",
+            f"tb_cycle, {p.name}_expected, {p.name});",
             "        end",
         ]
     lines.append("      end")
     lines.append(f"      #1 {design.clock} = 1'b1; #5 {design.clock} = 1'b0;" if design.clock else "      #6;")
     lines += [
-        "      if (first >= 0 && cycle >= first + 3) cycle = " + f"{cycles};",
+        "      if (tb_first >= 0 && tb_cycle >= tb_first + 3) tb_cycle = " + f"{cycles};",
         "    end",
-        '    if (errors == 0) $display("RESULT pass cycles=%0d", cycle);',
-        '    else $display("RESULT fail cycles=%0d", first + 1);',
+        '    if (tb_errors == 0) $display("RESULT pass cycles=%0d", tb_cycle);',
+        '    else $display("RESULT fail cycles=%0d", tb_first + 1);',
         "    $finish;",
         "  end",
         "endmodule",

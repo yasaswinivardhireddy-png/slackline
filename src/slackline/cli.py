@@ -82,7 +82,7 @@ def cmd_eval(args: argparse.Namespace) -> int:
                 state = f"passed in round {row['passed_at']}" if row["passed_at"] else "failed"
             out.write(json.dumps(row) + "\n")
             out.flush()
-            print(f"{row['id']:32s} {mode:6s} {state:18s} {row['completion_tokens']:6d} tokens {row['seconds']:7.1f} s", flush=True)
+            print(f"{row['id']:32s} {mode:6s} {state:24s} {row['completion_tokens']:6d} tokens {row['seconds']:7.1f} s", flush=True)
     return 0
 
 
@@ -119,7 +119,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--out")
     model_arguments(s)
     s = add("eval", cmd_eval)
-    s.add_argument("suite", choices=["debug", "verilog"])
+    s.add_argument("suite", choices=["debug", "verilog", "ppa"])
     s.add_argument("--modes", default="log,trace,agent")
     s.add_argument("--dataset", default="verilog-eval/dataset_spec-to-rtl")
     s.add_argument("--rounds", type=int, default=5)
