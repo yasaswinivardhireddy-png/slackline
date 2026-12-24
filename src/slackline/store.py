@@ -10,6 +10,7 @@ import os
 import sqlite3
 import threading
 import time
+import uuid
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from typing import Any
@@ -47,6 +48,12 @@ class Store:
         self.postgres = self.url.startswith("postgres")
         self.dimensions = dimensions
         self._local = threading.local()
+        self._path = self.url.removeprefix("sqlite:///")
+        if self._path == ":memory:":
+            # A plain in-memory database belongs to one connection, and every thread has its own. This one is shared, and it
+            # lives as long as the connection that is kept here.
+            self._path = f"file:slackline-{uuid.uuid4().hex}?mode=memory&cache=shared"
+            self._keep = sqlite3.connect(self._path, uri=True, check_same_thread=False)
         self._create()
 
     def _connect(self) -> Any:
@@ -56,9 +63,10 @@ class Store:
                 import psycopg
                 from psycopg.rows import dict_row
 
-                connection = psycopg.connect(self.url, autocommit=True, row_factory=dict_row)  # type: ignore[arg-type]
+                connect: Any = psycopg.connect
+                connection = connect(self.url, autocommit=True, row_factory=dict_row)
             else:
-                connection = sqlite3.connect(self.url.removeprefix("sqlite:///"), timeout=60, isolation_level=None)
+                connection = sqlite3.connect(self._path, timeout=60, isolation_level=None, uri=self._path.startswith("file:"))
                 connection.row_factory = lambda cursor, row: {c[0]: v for c, v in zip(cursor.description, row, strict=True)}
                 connection.execute("PRAGMA journal_mode=WAL")
                 connection.execute("PRAGMA synchronous=NORMAL")

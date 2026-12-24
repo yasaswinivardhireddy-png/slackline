@@ -1,0 +1,147 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "results/**", "docs/images/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  OSS_CAD: "2026-12-24"
+  UVM_CORE: 78c06547a2a0a29b3dc9dcafae62b75b2ff61544
+
+jobs:
+  checks:
+    name: Lint, types and unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -e ".[server,dev]"
+      - run: ruff check .
+      - run: mypy
+      - run: perl -c tools/triage.pl && prove tests/triage.t
+      - run: pytest tests/test_core.py -q
+
+  tools:
+    name: Simulation, formal, PPA, API and MCP
+    runs-on: ubuntu-latest
+    env: {SLACKLINE_TOOLS: /opt/oss-cad-suite}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -e ".[server,dev]"
+      - run: curl -fsSL "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/$OSS_CAD/oss-cad-suite-linux-x64-${OSS_CAD//-/}.tgz" | sudo tar -xz -C /opt
+      - run: python tools/fetch_pdk.py
+      - run: pytest tests/test_tools.py tests/test_api.py -q --durations=8
+
+  cluster:
+    name: PostgreSQL, killed workers and distributed regression
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env: {POSTGRES_PASSWORD: slackline, POSTGRES_DB: slackline}
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-retries 30
+    env:
+      SLACKLINE_TOOLS: /opt/oss-cad-suite
+      SLACKLINE_DB: postgresql://postgres:slackline@localhost/slackline
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -e ".[server,dev]"
+      - run: TEST_DATABASE_URL="$SLACKLINE_DB" pytest tests/test_core.py -q
+      - run: python -m tests.crash_workers --db "$SLACKLINE_DB" --jobs 2000 --workers 6 --kills 40 --out scheduler.json
+      - run: curl -fsSL "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/$OSS_CAD/oss-cad-suite-linux-x64-${OSS_CAD//-/}.tgz" | sudo tar -xz -C /opt
+      - run: python tools/fetch_pdk.py
+      - name: Regression on two worker processes, unchanged rerun, and rerun after a one-line change
+        run: |
+          slackline worker --slots 2 > worker1.log 2>&1 &
+          slackline worker --slots 2 > worker2.log 2>&1 &
+          slackline regress --seeds 50 --workers 0 --out cold.json
+          slackline regress --seeds 50 --workers 0 --out warm.json
+          sed -i "s/credits - 3'd1/credits - 3'd1 + 3'd0/" designs/bench/credit_tx/rtl.sv
+          slackline regress --seeds 50 --workers 0 --out changed.json
+          kill %1 %2
+          python - <<'EOF'
+          import json
+          runs = {n: json.load(open(f"{n}.json")) for n in ("cold", "warm", "changed")}
+          report = {n: {k: r[k] for k in ("jobs", "cached", "seconds")} for n, r in runs.items()}
+          print(json.dumps(report, indent=1))
+          json.dump({**json.load(open("scheduler.json")), "regression": report}, open("scheduler.json", "w"), indent=1)
+          assert report["warm"]["cached"] == report["warm"]["jobs"] and runs["cold"]["states"] == {"done": report["cold"]["jobs"]}
+          EOF
+      - uses: actions/upload-artifact@v7
+        with: {name: scheduler, path: scheduler.json}
+
+  uvm:
+    name: UVM testbench on Verilator
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          curl -fsSL "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/$OSS_CAD/oss-cad-suite-linux-x64-${OSS_CAD//-/}.tgz" | sudo tar -xz -C /opt
+          git clone -q https://github.com/accellera-official/uvm-core /tmp/uvm && git -C /tmp/uvm checkout -q "$UVM_CORE"
+          echo "/opt/oss-cad-suite/bin" >> "$GITHUB_PATH"
+          echo "UVM_HOME=/tmp/uvm" >> "$GITHUB_ENV"
+      - name: The correct FIFO passes
+        run: tb/uvm/run.sh
+      - name: Injected bugs are found and grouped by cause
+        run: |
+          mkdir logs
+          sed 's/(count == DEPTH)/(count == DEPTH - 4'"'"'d1)/' designs/bench/sync_fifo/rtl.sv > bad1.sv
+          sed 's/if (do_push \&\& !do_pop) /if (do_push) /' designs/bench/sync_fifo/rtl.sv > bad2.sv
+          for n in 1 2; do cmp -s bad$n.sv designs/bench/sync_fifo/rtl.sv && exit 1; ! tb/uvm/run.sh bad$n.sv logs/sync_fifo.uvm-$n.log; done
+          perl tools/triage.pl logs | tee triage.txt || true
+          grep -q '2 failing logs in 2 buckets' triage.txt
+
+  image:
+    name: Container, sign-off PPA, Compose and Jenkins
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: {fetch-depth: 0}  # Jenkins cannot fetch from a shallow clone.
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with: {context: ., load: true, tags: slackline, cache-from: type=gha, cache-to: "type=gha,mode=max"}
+      - name: Power, performance and area with OpenSTA, twice
+        run: |
+          mkdir -m 777 out
+          for n in 1 2; do docker run --rm -v "$PWD/out:/out" slackline slackline ppa --out /out/ppa$n.json; done
+          cmp out/ppa1.json out/ppa2.json
+          if [ -f results/ppa_golden.json ]; then docker run --rm slackline slackline ppa --golden results/ppa_golden.json --tolerance 0.5; fi
+      - uses: actions/upload-artifact@v7
+        with: {name: ppa, path: out/ppa1.json}
+      - name: Compose installation answers, with a regression done by its workers
+        run: |
+          docker compose up -d --no-build
+          for i in $(seq 60); do curl -fs localhost:8000/api/health && break; sleep 2; done
+          run=$(curl -fs localhost:8000/api/runs -H 'Content-Type: application/json' -d '{"seeds": 3}' | jq -r .run)
+          for i in $(seq 90); do [ "$(curl -fs localhost:8000/api/health | jq .queued)" = 0 ] && break; sleep 2; done
+          curl -fs "localhost:8000/api/runs/$run" | jq -e '{jobs, seconds, states} | select(.states.done == .jobs)'
+      - uses: actions/setup-node@v7
+        with: {node-version: 22}
+      - name: Dashboard in a browser
+        run: |
+          mkdir /tmp/e2e && cp tests/dashboard.mjs /tmp/e2e && cd /tmp/e2e && npm init -y > /dev/null
+          npm install --silent playwright @axe-core/playwright && npx playwright install --with-deps chromium > /dev/null
+          node dashboard.mjs http://localhost:8000 "$GITHUB_WORKSPACE/screenshots"
+      - uses: actions/upload-artifact@v7
+        with: {name: screenshots, path: screenshots}
+      - if: failure()
+        run: docker compose logs --tail 60
+      - run: docker compose down -v
+      - name: Jenkinsfile on a real Jenkins
+        run: bash deploy/jenkins/run.sh

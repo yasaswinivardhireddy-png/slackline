@@ -230,6 +230,12 @@ def summarize(rows: Iterable[Json]) -> Json:
                     for k in sorted({r["kind"] for r in items})
                 },
             }
+        elif suite == "ppa":
+            verdicts = Counter(i["status"] for r in items for i in r["ideas"])
+            entry |= {
+                "ideas": dict(verdicts),
+                "results": {r["design"]: f"area {r['area_change']:+.1f}%, delay {r['delay_change']:+.1f}%" for r in items},
+            }
         else:
             rounds = max(r["rounds"] for r in items)
             entry["pass_rate_by_round"] = [

@@ -20,7 +20,10 @@ from slackline import evals, mutate, rtl, sim, trace
 from slackline.rtl import Design
 
 ROOT = Path(__file__).resolve().parents[1]
-SYSTEM = "One line of this SystemVerilog block is wrong. Answer with its number and the corrected line."
+SYSTEM = (
+    "One line of this SystemVerilog block is wrong. Answer with its line number and the corrected line and nothing else, "
+    "for example: 12: assign ready = !full;"
+)
 
 
 def prompt(design: Design, result: sim.SimResult) -> str | None:
@@ -100,4 +103,5 @@ if __name__ == "__main__":
     data = build(blocks, args.seeds, args.workers)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text("".join(json.dumps(r) + "\n" for r in data), encoding="utf-8", newline="\n")
-    print(f"{len(data)} verified examples from {len(blocks)} blocks, average prompt {sum(len(r['prompt']) for r in data) // len(data)} characters")
+    average = sum(len(r["prompt"]) for r in data) // len(data)
+    print(f"{len(data)} verified examples from {len(blocks)} blocks, average prompt {average} characters")

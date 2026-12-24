@@ -1,0 +1,26 @@
+# A complete installation: database, API with dashboard, and workers. Add workers with --scale worker=8.
+#   docker compose up --build
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment: {POSTGRES_PASSWORD: slackline, POSTGRES_DB: slackline}
+    volumes: ["data:/var/lib/postgresql/data"]
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -U postgres -d slackline"], interval: 2s, retries: 30}
+  api:
+    build: .
+    image: slackline
+    environment: &environment
+      SLACKLINE_DB: postgresql://postgres:slackline@db/slackline
+      SLACKLINE_LLM_URL: ${SLACKLINE_LLM_URL:-http://host.docker.internal:8080/v1}
+      SLACKLINE_LLM_MODEL: ${SLACKLINE_LLM_MODEL:-gpt-oss-20b}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    ports: ["8000:8000"]
+    depends_on: {db: {condition: service_healthy}}
+  worker:
+    image: slackline
+    command: ["slackline", "worker", "--slots", "4"]
+    environment: *environment
+    depends_on: {api: {condition: service_started}}
+    deploy: {replicas: 2}
+volumes:
+  data:

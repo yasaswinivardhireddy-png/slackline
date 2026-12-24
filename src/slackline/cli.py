@@ -6,11 +6,14 @@ import argparse
 import json
 import os
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
-from . import agent, evals, formal, rtl, sim, trace
+from . import agent, evals, flow, formal, ideas, ppa, rtl, sim, trace
 from .llm import OpenAIModel
+from .sched import Scheduler, Worker
+from .store import Store
 
 ROOT = Path(os.environ.get("SLACKLINE_ROOT", Path(__file__).resolve().parents[2]))
 BENCH = ROOT / "designs" / "bench"
@@ -60,6 +63,91 @@ def cmd_debug(args: argparse.Namespace) -> int:
     return 0 if outcome.fixed else 1
 
 
+def cmd_ppa(args: argparse.Namespace) -> int:
+    """Measures power, performance and area, and compares them with golden values when a file is given."""
+    chosen = [_design(d) for d in args.designs] or rtl.load_all(BENCH)
+    measured = {d.name: ppa.measure(d, signoff=False if args.quick else None).as_dict() for d in chosen}
+    if args.out:
+        Path(args.out).write_text(json.dumps(measured, indent=1) + "\n", encoding="utf-8", newline="\n")
+    worse = []
+    golden = json.loads(Path(args.golden).read_text(encoding="utf-8")) if args.golden else {}
+    for name, values in measured.items():
+        line = f"{name:12s} " + "  ".join(f"{k} {v}" for k, v in values.items() if k != "level")
+        for metric in ("area_um2", "delay_ps", "power_uw"):
+            old, new = golden.get(name, {}).get(metric), values.get(metric)
+            if old and new and new > old * (1 + args.tolerance / 100):
+                worse.append(f"{name}: {metric} grew by {100 * (new - old) / old:.1f}%")
+        print(line)
+    print("\n".join(["PPA regression:", *worse]) if worse else "No PPA regression." if golden else "", end="\n" if golden else "")
+    return 1 if worse else 0
+
+
+def cmd_idea(args: argparse.Namespace) -> int:
+    """Checks a rewrite of a block: is it equivalent, and does it improve the goal?"""
+    path = Path(args.design)
+    design = rtl.load(path if path.exists() else ROOT / "designs" / "ppa" / args.design)
+    base = ppa.measure(design, signoff=False)
+    idea = ideas.evaluate(design, Path(args.rtl).read_text(encoding="utf-8"), base, base, args.goal)
+    print(idea.summary(base))
+    return 0 if idea.status == "improved" else 1
+
+
+def cmd_regress(args: argparse.Namespace) -> int:
+    """Runs lint, simulation, proofs and PPA for all designs, using every core and the result cache."""
+    store = Store(args.db)
+    scheduler = Scheduler(store)
+    chosen = [_design(d) for d in args.designs] or rtl.load_all(BENCH)
+    run_id = scheduler.submit(args.name, flow.regression(store, chosen, args.seeds), flow.versions, args.revision)
+    if args.workers:
+        Worker(scheduler, flow.STEPS, args.workers).run(drain=True)
+    else:  # Other machines do the work.
+        while scheduler.pending(run_id):
+            time.sleep(1)
+    result = flow.summary(store, run_id)
+    report = flow.bottlenecks(store, run_id)
+    print(f"{result['jobs']} jobs in {result['seconds']} s, {result['cached']} cached, {result['states']}")
+    print(report["advice"])
+    for failure in result["failures"]:
+        print(f"FAILED {failure['job']}: {json.dumps(failure['result'])[:300]}")
+    if args.logs:
+        Path(args.logs).mkdir(parents=True, exist_ok=True)
+        for failure in result["failures"]:
+            text = failure["result"].get("log") or json.dumps(failure["result"])
+            (Path(args.logs) / (failure["job"].replace("/", ".") + ".log")).write_text(text + "\n", encoding="utf-8")
+    if args.out:
+        Path(args.out).write_text(json.dumps({**result, "bottlenecks": report}, indent=1) + "\n", encoding="utf-8", newline="\n")
+    return 1 if result["failures"] else 0
+
+
+def cmd_worker(args: argparse.Namespace) -> int:
+    """Works off the job queue until it is stopped."""
+    worker = Worker(Scheduler(Store(args.db)), flow.STEPS, args.slots)
+    print(f"worker {worker.name} with {args.slots} slots", flush=True)
+    try:
+        worker.run(drain=args.drain)
+    except KeyboardInterrupt:
+        worker.stop.set()
+    return 0
+
+
+def cmd_serve(args: argparse.Namespace) -> int:
+    """Serves the REST API and the dashboard."""
+    import uvicorn
+
+    from .api import create_app
+
+    uvicorn.run(create_app(ROOT, Store(args.db)), host=args.host, port=args.port, log_level="warning")
+    return 0
+
+
+def cmd_mcp(args: argparse.Namespace) -> int:
+    """Serves the tools to an AI assistant over MCP (stdio)."""
+    from .mcp_server import build
+
+    build(ROOT).run()
+    return 0
+
+
 def cmd_eval(args: argparse.Namespace) -> int:
     """Runs one shard of a benchmark and appends one JSON line for each task."""
     model, options = _model(args), _options(args)
@@ -68,15 +156,22 @@ def cmd_eval(args: argparse.Namespace) -> int:
         designs = evals.bench_designs(BENCH)
         tasks = evals.shard(evals.load_bugs(BENCH), args.shard)[: args.limit]
         jobs = [(mode, task) for task in tasks for mode in args.modes.split(",")]
+    elif args.suite == "ppa":
+        blocks = {d.name: d for d in rtl.load_all(ROOT / "designs" / "ppa")}
+        jobs = evals.shard([(goal, name) for name in blocks for goal in ("delay", "area")], args.shard)[: args.limit]
     else:
         dataset = Path(args.dataset)
         names = sorted(p.name.removesuffix("_prompt.txt") for p in dataset.glob("*_prompt.txt"))
         jobs = [("agent", name) for name in evals.shard(names, args.shard)[: args.limit]]
-    with open(args.out, "a", encoding="utf-8", newline="\n") as out:
+    with Path(args.out).open("a", encoding="utf-8", newline="\n") as out:
         for mode, task in jobs:
             if args.suite == "debug":
                 row = evals.debug_task(model, designs[task["design"]], task, mode, options)
                 state = "fixed" if row["correct"] else "WRONG" if row["accepted"] else "open"
+            elif args.suite == "ppa":
+                row = ideas.explore(model, blocks[task], mode, args.rounds, options).as_dict() | {"model": model.name}
+                row |= {"id": task, "mode": mode, "seconds": sum(i["seconds"] for i in row["ideas"])}
+                state = f"area {row['area_change']:+.0f}% delay {row['delay_change']:+.0f}%"
             else:
                 row = evals.verilog_task(model, dataset, task, args.rounds, options)
                 state = f"passed in round {row['passed_at']}" if row["passed_at"] else "failed"
@@ -118,6 +213,32 @@ def main(argv: list[str] | None = None) -> int:
     s = add("debug", cmd_debug, "design", "rtl")
     s.add_argument("--out")
     model_arguments(s)
+    s = add("ppa", cmd_ppa)
+    s.add_argument("designs", nargs="*")
+    s.add_argument("--quick", action="store_true", help="without OpenSTA")
+    s.add_argument("--golden", help="JSON file with accepted values")
+    s.add_argument("--tolerance", type=float, default=2.0, help="allowed growth in percent")
+    s.add_argument("--out")
+    s = add("idea", cmd_idea, "design", "rtl")
+    s.add_argument("--goal", choices=["delay", "area"], default="delay")
+    s = add("regress", cmd_regress)
+    s.add_argument("designs", nargs="*")
+    s.add_argument("--seeds", type=int, default=10)
+    s.add_argument("--name", default="regression")
+    s.add_argument("--revision", default="")
+    s.add_argument("--workers", type=int, default=os.cpu_count() or 4, help="0 leaves the work to other machines")
+    s.add_argument("--logs", help="directory for the logs of failed jobs")
+    s.add_argument("--out")
+    s.add_argument("--db", help="default $SLACKLINE_DB or sqlite:///slackline.db")
+    s = add("worker", cmd_worker)
+    s.add_argument("--slots", type=int, default=os.cpu_count() or 4)
+    s.add_argument("--drain", action="store_true", help="stop when the queue is empty")
+    s.add_argument("--db")
+    s = add("serve", cmd_serve)
+    s.add_argument("--host", default="127.0.0.1")
+    s.add_argument("--port", type=int, default=8000)
+    s.add_argument("--db")
+    add("mcp", cmd_mcp)
     s = add("eval", cmd_eval)
     s.add_argument("suite", choices=["debug", "verilog", "ppa"])
     s.add_argument("--modes", default="log,trace,agent")

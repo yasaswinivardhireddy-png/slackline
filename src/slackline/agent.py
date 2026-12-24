@@ -233,10 +233,7 @@ class DebugAgent:
         return outcome
 
     def _briefing(self, design: Design, failing: SimResult) -> str:
-        if self.use_trace:
-            failure = trace.report(design, failing)
-        else:
-            failure = "\n".join(failing.log.splitlines()[:6])
+        failure = trace.report(design, failing) if self.use_trace else "\n".join(failing.log.splitlines()[:6])
         return (
             f"# Specification\n{design.spec}\n# RTL of {design.name}\n{trace.numbered(design.rtl)}\n\n"
             f"# Failing simulation\n{failure}\n"

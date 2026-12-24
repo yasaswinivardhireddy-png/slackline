@@ -43,7 +43,7 @@ def generate(model: Any, tokenizer: Any, prompts: list[str], samples: int, tempe
         if samples:
             plans.append({"do_sample": True, "temperature": temperature, "top_p": 0.95, "num_return_sequences": samples})
         for plan in plans:
-            ids = model.generate(**inputs, max_new_tokens=72, pad_token_id=tokenizer.pad_token_id, **plan)
+            ids = model.generate(**inputs, max_new_tokens=48, pad_token_id=tokenizer.pad_token_id, **plan)
             each = plan.get("num_return_sequences", 1)
             decoded = tokenizer.batch_decode(ids[:, width:], skip_special_tokens=True)
             for k, i in enumerate(group):

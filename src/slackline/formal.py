@@ -83,7 +83,7 @@ def _sby(sources: dict[str, str], top: str, mode: str, depth: int, engines: list
     if status == "error" and ("TIMEOUT" in result.output or "UNKNOWN" in result.output or result.timed_out):
         return Proof("timeout", result.seconds, "", depth)
     failed = re.search(r"(?:Assert failed|failed assertion)[^\n]*?(\w+\.sv:[\d.\-]+)", result.output)
-    detail = failed.group(1) if failed else ("" if status != "error" else result.output.strip()[-900:])
+    detail = failed.group(1) if failed and status == "refuted" else ("" if status != "error" else result.output.strip()[-900:])
     return Proof(status, result.seconds, detail, depth)
 
 
@@ -110,16 +110,17 @@ def _induct(design: Design, golden: str, timeout: float) -> Proof:
 
 
 def prove(sources: dict[str, str], top: str, clocked: bool, depth: int = 16, timeout: float = 40.0) -> Proof:
-    """Tries an unbounded proof first and falls back to a bounded one when it runs out of time."""
-    if not clocked:
-        return _sby(sources, top, "prove", 1, ["smtbmc bitwuzla", "abc pdr"], timeout)
-    proof = _sby(sources, top, "prove", depth, ["abc pdr", "smtbmc yices"], timeout)
-    if proof.status != "timeout":
-        return proof
-    # Structural hashing makes bmc3 strong when most of the logic is shared, and the SMT solver finds deep differences.
-    bounded = _sby(sources, top, "bmc", depth, ["abc bmc3", "smtbmc yices"], timeout)
-    return Proof(bounded.status, proof.seconds + bounded.seconds, bounded.detail, depth)
-
+    """A portfolio of engines, strongest first. The last ones only search for a bounded depth."""
+    plan = [("prove", "abc pdr"), ("prove", "smtbmc bitwuzla")]
+    if clocked:
+        plan = [("prove", "abc pdr"), ("bmc", "abc bmc3"), ("bmc", "smtbmc yices")]
+    spent = 0.0
+    for mode, engine in plan:
+        proof = _sby(sources, top, mode, depth if clocked else 1, [engine], timeout)
+        spent += proof.seconds
+        if proof.status in ("proven", "bounded", "refuted"):
+            break
+    return Proof(proof.status, spent, proof.detail, proof.depth)
 
 def equivalent(design: Design, golden: str, depth: int = 16, timeout: float = 40.0) -> Proof:
     """Checks that design.rtl behaves exactly like the golden RTL, for every input sequence after a reset."""

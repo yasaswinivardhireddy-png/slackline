@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Slackline</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M1 11h3V5h4v6h4V5h3' fill='none' stroke='%2376b900' stroke-width='2'/></svg>">
+</head>
+<body>
+  <header>
+    <a class="brand" href="#overview"><svg viewBox="0 0 34 16" aria-hidden="true"><path d="M1 13h7V3h8v10h8V3h9"/></svg>Slackline</a>
+    <nav aria-label="Main">
+      <a href="#overview">Overview</a>
+      <a href="#debug">Debug</a>
+      <a href="#ppa">PPA</a>
+      <a href="#flow">Flow</a>
+      <a href="#models">Models</a>
+    </nav>
+    <span id="health" class="health" role="status">connecting</span>
+  </header>
+  <main id="view" tabindex="-1"></main>
+  <div id="tip" role="tooltip" hidden></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

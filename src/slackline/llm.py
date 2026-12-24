@@ -63,7 +63,7 @@ class OpenAIModel:
         for i, call in enumerate(choice.get("tool_calls") or []):
             calls.append(ToolCall(call.get("id") or f"call_{i}", call["function"]["name"], _arguments(call)))
         usage = data.get("usage", {})
-        message = {"role": "assistant", "content": text}
+        message: dict[str, Any] = {"role": "assistant", "content": text}
         if calls:
             message["tool_calls"] = [
                 {"id": c.id, "type": "function", "function": {"name": c.name, "arguments": json.dumps(c.arguments)}}

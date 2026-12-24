@@ -87,10 +87,11 @@ class Scheduler:
 
     def renew(self, job: Row) -> bool:
         """Extends the lease. False means that the job now belongs to somebody else."""
-        return 1 == self.store.run(
+        changed = self.store.run(
             "UPDATE jobs SET lease_until = ? WHERE id = ? AND attempt = ? AND state = 'running'",
             (now() + self.lease_seconds, job["id"], job["attempt"]),
         )
+        return changed == 1
 
     def cached(self, job: Row) -> Row | None:
         return self.store.one("SELECT * FROM results WHERE cache_key = ?", (job["cache_key"],))

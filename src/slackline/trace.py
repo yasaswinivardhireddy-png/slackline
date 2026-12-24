@@ -6,6 +6,7 @@ that is what has to be read and changed.
 
 from __future__ import annotations
 
+import difflib
 import re
 from collections import deque
 from dataclasses import dataclass
@@ -147,3 +148,13 @@ def report(design: Design, result: SimResult, window: int = 5, max_signals: int 
         numbered(design.rtl, c.lines),
     ]
     return "\n".join(out)
+
+
+def unified_diff(before: str, after: str, name: str) -> str:
+    return "".join(difflib.unified_diff(before.splitlines(True), after.splitlines(True), f"a/{name}", f"b/{name}"))
+
+
+def changed_lines(before: str, after: str) -> tuple[str, str]:
+    """Removed and added lines of a patch, without context."""
+    delta = [d for d in difflib.ndiff(before.splitlines(), after.splitlines()) if d[:2] in ("- ", "+ ")]
+    return " ".join(d[2:].strip() for d in delta if d[0] == "-"), " ".join(d[2:].strip() for d in delta if d[0] == "+")

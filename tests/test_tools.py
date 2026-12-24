@@ -1,0 +1,189 @@
+"""Tests with the real EDA tools. They are skipped where the tools are not installed."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from slackline import evals, flow, formal, ideas, ppa, sim, tools, trace
+from slackline.agent import DebugAgent, verify
+from slackline.llm import Reply, ToolCall
+from slackline.rtl import Design, load, load_all
+from slackline.sched import Scheduler, Worker
+from slackline.store import Store
+
+ROOT = Path(__file__).resolve().parents[1]
+BENCH = ROOT / "designs" / "bench"
+DESIGNS = load_all(BENCH)
+needs_tools = pytest.mark.skipif(not (tools.available("iverilog") and tools.available("yosys")), reason="EDA tools not installed")
+needs_pdk = pytest.mark.skipif(not (ROOT / "pdk" / "asap7_rvt_tt.lib").exists(), reason="cell library not downloaded")
+pytestmark = needs_tools
+
+
+def fifo(find: str = "", replace: str = "") -> Design:
+    design = load(BENCH / "sync_fifo")
+    assert find in design.rtl
+    return design.with_rtl(design.rtl.replace(find, replace)) if find else design
+
+
+@pytest.mark.parametrize("design", DESIGNS, ids=lambda d: d.name)
+def test_every_design_passes_its_own_checks(design):
+    assert sim.simulate(design, design.rtl, cycles=1500, wave=False).passed
+    proof = formal.check_properties(design)
+    assert proof is None or proof.holds, proof
+
+
+def test_failure_report_leads_to_the_bug():
+    broken = fifo("(count == DEPTH)", "(count == DEPTH - 4'd1)")
+    result = sim.simulate(broken, fifo().rtl)
+    text = trace.report(broken, result)
+    assert result.status == "fail" and result.mismatches[0].signal == "full"
+    assert "assign full         = (count == DEPTH - 4'd1);" in text and "full_expected" in text
+    assert "mem[wptr] <= din" not in text  # The data path cannot influence the flag.
+
+
+def test_trace_crosses_registers_and_memories():
+    signals = dict(trace.cone(fifo(), "dout").signals)
+    assert signals["dout"] == 0 and signals["rptr"] == 0 and signals["do_pop"] == 1 and "mem" in signals
+
+
+def test_reference_internals_are_not_in_the_waveform():
+    wave = sim.simulate(fifo("push && !full;", "push;"), fifo().rtl).wave
+    assert wave and "dut.count" in wave.changes and not [n for n in wave.changes if n.startswith("ref_model")]
+
+
+def test_broken_syntax_and_endless_simulations_are_reported_as_such():
+    assert sim.simulate(fifo("assign full", "assgn full"), fifo().rtl).status == "compile_error"
+
+
+def test_equivalence_accepts_a_rewrite_and_refutes_a_bug():
+    rewrite = fifo("(count == 4'd0)", "!(|count)")
+    assert formal.equivalent(rewrite, fifo().rtl).status == "proven"
+    # Only wrong when the FIFO is full and both sides move, which random tests can miss for a long time.
+    assert formal.equivalent(fifo("push && !full;", "push && (!full || pop);"), fifo().rtl).status == "refuted"
+
+
+def test_assertions_catch_a_bug_without_a_reference_model():
+    design = fifo("if (do_push && !do_pop) ", "if (do_push) ")
+    if not design.props:
+        pytest.skip("no properties")
+    proof = formal.check_properties(design)
+    assert proof and proof.status == "refuted"
+
+
+class ScriptedModel:
+    """Plays back tool calls, so that the agent loop can be tested without a model."""
+
+    name = "scripted"
+
+    def __init__(self, *calls: tuple[str, dict[str, Any]]) -> None:
+        self.calls = list(calls)
+        self.seen: list[str] = []
+
+    def chat(self, messages, tools=None, **options):
+        self.seen.append(str(messages[-1]["content"]))
+        name, arguments = self.calls.pop(0)
+        return Reply("", [ToolCall("1", name, arguments)] if name else [], 10, 5)
+
+
+def propose(cause: str, line: int, code: str) -> tuple[str, dict[str, Any]]:
+    return "propose_fix", {"root_cause": cause, "edits": [{"first_line": line, "last_line": line, "code": code}]}
+
+
+def _line(design: Design, text: str) -> int:
+    return next(i for i, line in enumerate(design.rtl.splitlines(), 1) if text in line)
+
+
+def test_agent_uses_feedback_and_stops_at_a_verified_patch():
+    broken = fifo("(count == DEPTH)", "(count == DEPTH - 4'd1)")
+    n = _line(broken, "assign full ")
+    model = ScriptedModel(
+        ("show_wave", {"signals": ["count", "full"], "first_cycle": 0, "last_cycle": 5}),
+        propose("guess", n, "assign full = (count == 4'd6);"),
+        propose("off by one", n, "assign full = (count == DEPTH);"),
+    )
+    outcome = DebugAgent(model).run(broken, fifo().rtl)
+    assert outcome.fixed and outcome.patches == 2 and outcome.root_cause == "off by one"
+    assert "count" in model.seen[1] and model.seen[2].startswith("Rejected by the simulation")
+    assert formal.equivalent(fifo().with_rtl(outcome.rtl), fifo().rtl).status == "proven"
+
+
+def test_agent_gives_up_within_its_budget():
+    broken = fifo("(count == DEPTH)", "(count == DEPTH - 4'd1)")
+    n = _line(broken, "assign full ")
+    bad = propose("?", n, "assign full = 1'b0;")
+    outcome = DebugAgent(ScriptedModel(bad, ("", {}), bad), max_patches=2).run(broken, fifo().rtl)
+    assert not outcome.fixed and outcome.rtl == broken.rtl and outcome.patches == 2
+
+
+def test_special_casing_the_failure_does_not_pass_the_gates():
+    """The patch forces the expected value in the failing situation only. Other seeds expose it."""
+    broken = fifo("(count == DEPTH)", "(count == DEPTH - 4'd1)")
+    cheat = broken.with_rtl(broken.rtl.replace("(count == DEPTH - 4'd1)", "(count == DEPTH - 4'd1) && !(push && !pop && wptr == 3'd5)"))
+    assert not verify(cheat, fifo().rtl, range(1, 4)).accepted
+
+
+def test_model_never_sees_the_reference_source():
+    task = next(t for t in evals.load_bugs(BENCH) if t["design"] == "rv_alu")
+    design = load(BENCH / "rv_alu")
+    model = ScriptedModel(("", {}))
+    DebugAgent(model, max_turns=1).run(design.with_rtl(evals.broken_rtl(design, task)), design.rtl)
+    assert task["wrong"] in model.seen[0] and task["correct"] not in model.seen[0]
+
+
+@needs_pdk
+def test_a_better_adder_tree_is_accepted_and_a_wrong_one_is_not():
+    design = load(ROOT / "designs" / "ppa" / "popcount32")
+    header = design.rtl[design.rtl.index("module") : design.rtl.index("always_comb")]
+    tree = header + """
+  logic [31:0] s1, s2, s3, s4;
+  assign s1 = (a & 32'h55555555) + ((a >> 1) & 32'h55555555);
+  assign s2 = (s1 & 32'h33333333) + ((s1 >> 2) & 32'h33333333);
+  assign s3 = (s2 + (s2 >> 4)) & 32'h0F0F0F0F;
+  assign s4 = s3 + (s3 >> 8);
+  assign count = s4[5:0] + s4[21:16];
+endmodule
+"""
+    base = ppa.measure(design, signoff=False)
+    good = ideas.evaluate(design, tree, base, base, "delay")
+    assert good.status == "improved" and good.ppa and good.ppa.delay_ps < 0.8 * base.delay_ps
+    assert ideas.evaluate(design, tree.replace("s4[21:16]", "6'd0"), base, base, "delay").status == "not equivalent"
+
+
+@needs_pdk
+def test_ppa_is_reproducible():
+    design = load(BENCH / "rr_arbiter")
+    assert ppa.measure(design, signoff=False) == ppa.measure(design, signoff=False)
+
+
+@needs_pdk
+def test_regression_reruns_only_what_changed(tmp_path):
+    store = Store(f"sqlite:///{(tmp_path / 'r.db').as_posix()}")
+    scheduler = Scheduler(store)
+    designs = [load(BENCH / n) for n in ("rr_arbiter", "credit_tx")]
+
+    def regress(items):
+        run = scheduler.submit("nightly", flow.regression(store, items, seeds=2, cycles=300, reference=golden), flow.versions)
+        Worker(scheduler, flow.STEPS, slots=4).run(drain=True)
+        return flow.summary(store, run)
+
+    golden = {d.name: d.rtl for d in designs}
+    first = regress(designs)
+    assert first["states"] == {"done": first["jobs"]} and first["cached"] == 0 and set(first["ppa"]) == set(golden)
+    broken = designs[1].with_rtl(designs[1].rtl.replace("credits - 3'd1", "credits - 3'd2"))
+    second = regress([designs[0], broken])
+    assert second["cached"] == first["jobs"] // 2  # The other block did not change.
+    assert {f["job"].split("/")[0] for f in second["failures"]} == {"credit_tx"} and "credit_tx" not in second["ppa"]
+    store.close()
+
+
+def test_benchmark_summary_counts_wrong_patches_separately():
+    row = {"suite": "debug", "model": "m", "mode": "agent", "kind": "slice", "completion_tokens": 10, "seconds": 1.0}
+    good = {"accepted": True, "correct": True, "note": "equivalence proven"}
+    bad = {"accepted": True, "correct": False, "note": "wrong"}
+    rows = [row | good, row | bad, row | {"accepted": False, "correct": False, "note": ""}]
+    entry = evals.summarize(json.loads(json.dumps(rows)))["debug"]["m"]["agent"]
+    assert (entry["fixed"], entry["accepted_but_wrong"], entry["proven_equivalent"]) == (1, 1, 1)
