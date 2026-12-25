@@ -181,10 +181,12 @@ class DebugAgent:
         seeds: range = range(1, 4),
         use_trace: bool = True,
         options: dict[str, Any] | None = None,
+        efforts: tuple[str, ...] = (),
         on_step: Callable[[Step], None] | None = None,
     ) -> None:
         self.model, self.search, self.max_turns, self.max_patches = model, search, max_turns, max_patches
         self.seeds, self.use_trace, self.options, self.on_step = seeds, use_trace, options or {}, on_step
+        self.efforts = efforts
 
     def run(self, design: Design, reference: str) -> Outcome:
         """Debugs design.rtl. The reference model is only ever simulated; its source is never shown to the model."""
@@ -202,7 +204,7 @@ class DebugAgent:
         ]
         current = failing  # Waveform questions are about the latest simulation.
         for _ in range(self.max_turns):
-            reply = self.model.chat(messages, tools, **self.options)
+            reply = self.model.chat(messages, tools, **self._request(outcome.patches))
             messages.append(reply.message or {"role": "assistant", "content": reply.text})
             if not reply.calls:
                 self._log(outcome, Step("answer", reply.text[:300], "no tool call", reply.seconds), reply)
@@ -231,6 +233,13 @@ class DebugAgent:
                 break
         outcome.reason = "no verified patch within the budget"
         return outcome
+
+    def _request(self, rejected: int) -> dict[str, Any]:
+        """Most bugs need little reasoning, so the first attempt is quick. Every rejected patch makes the model think longer."""
+        if not self.efforts:
+            return self.options
+        effort = self.efforts[min(rejected, len(self.efforts) - 1)]
+        return {**self.options, "chat_template_kwargs": {**self.options.get("chat_template_kwargs", {}), "reasoning_effort": effort}}
 
     def _briefing(self, design: Design, failing: SimResult) -> str:
         failure = trace.report(design, failing) if self.use_trace else "\n".join(failing.log.splitlines()[:6])

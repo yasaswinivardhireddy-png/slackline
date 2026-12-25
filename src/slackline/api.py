@@ -174,7 +174,8 @@ def create_app(root: Path, store: Store, model: ChatModel | None = None) -> Fast
         state, cause, patch = "failed", "", ""
         try:
             with telemetry.span("debug session", design=design.name, session=session):
-                outcome = DebugAgent(chat, knowledge.as_text, options=options, on_step=record).run(broken, design.rtl)
+                agent = DebugAgent(chat, knowledge.as_text, options=options, efforts=evals.MODES["agent"]["efforts"], on_step=record)
+                outcome = agent.run(broken, design.rtl)
             state, cause = ("fixed", outcome.root_cause) if outcome.fixed else ("open", outcome.reason)
             telemetry.patch_checked(chat.name, "accepted" if outcome.fixed else "rejected")
             if outcome.fixed:

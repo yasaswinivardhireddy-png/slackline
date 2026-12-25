@@ -89,6 +89,8 @@ def assignments(source: list[str], signal: str) -> set[int]:
         if not hit:
             continue
         keep.add(i + 1)
+        if code.lstrip().startswith("assign"):
+            continue
         indent = len(line) - len(line.lstrip())
         for j in range(i - 1, -1, -1):
             above = source[j]
@@ -102,12 +104,27 @@ def assignments(source: list[str], signal: str) -> set[int]:
     return keep
 
 
+def constants(source: list[str]) -> dict[str, int]:
+    """Names of localparams and enum values, with the line that defines them."""
+    names: dict[str, int] = {}
+    inside = False
+    for i, line in enumerate(source, 1):
+        code = line.split("//")[0]
+        inside = inside or bool(re.match(r"\s*(localparam|typedef\s+enum)\b", code))
+        if inside:
+            names.update({name: i for name in re.findall(r"\b([A-Z][A-Z0-9_]*)\b(?=\s*[=,}])", code)})
+            inside = ";" not in code
+    return names
+
+
 def cone(design: Design, target: str, max_edges: int = 2) -> Cone:
     source = design.rtl.splitlines()
     signals = fan_in(design, target, max_edges)
     lines: set[int] = set()
     for name in signals:
         lines |= assignments(source, name)
+    known = constants(source)
+    lines |= {known[word] for n in lines for word in re.findall(r"\b[A-Z][A-Z0-9_]*\b", source[n - 1]) if word in known}
     module_line = next((i + 1 for i, text in enumerate(source) if text.lstrip().startswith("module ")), 0)
     return Cone(target, tuple(signals.items()), tuple(sorted(lines - {module_line})))
 

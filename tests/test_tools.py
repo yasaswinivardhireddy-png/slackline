@@ -50,6 +50,18 @@ def test_trace_crosses_registers_and_memories():
     assert signals["dout"] == 0 and signals["rptr"] == 0 and signals["do_pop"] == 1 and "mem" in signals
 
 
+def test_trace_shows_the_constants_that_the_logic_uses():
+    design = load(BENCH / "rv_alu")
+    shown = trace.numbered(design.rtl, trace.cone(design, "y").lines)
+    assert "XOR = 4'd5" in shown and "(a) >>> shamt" in shown and ");" not in shown.splitlines()
+
+
+def test_later_attempts_think_longer():
+    agent = DebugAgent(ScriptedModel(), options={"max_tokens": 5}, efforts=("low", "high"))
+    asked = [agent._request(n)["chat_template_kwargs"]["reasoning_effort"] for n in range(3)]
+    assert asked == ["low", "high", "high"] and agent._request(0)["max_tokens"] == 5
+
+
 def test_reference_internals_are_not_in_the_waveform():
     wave = sim.simulate(fifo("push && !full;", "push;"), fifo().rtl).wave
     assert wave and "dut.count" in wave.changes and not [n for n in wave.changes if n.startswith("ref_model")]

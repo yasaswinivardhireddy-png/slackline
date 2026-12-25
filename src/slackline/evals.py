@@ -88,7 +88,8 @@ def judge(design: Design, patched: str) -> tuple[bool, str]:
 MODES: dict[str, Json] = {
     "log": {"max_turns": 1, "max_patches": 1, "use_trace": False},  # One answer from the simulator log.
     "trace": {"max_turns": 1, "max_patches": 1, "use_trace": True},  # One answer with waveform and driver trace.
-    "agent": {"max_turns": 8, "max_patches": 4, "use_trace": True},  # The full loop.
+    # The full loop. The first attempt has the same effort as the other modes.
+    "agent": {"max_turns": 8, "max_patches": 4, "use_trace": True, "efforts": ("low", "medium", "medium", "high")},
 }
 
 
