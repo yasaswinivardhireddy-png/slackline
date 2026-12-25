@@ -186,6 +186,30 @@ endmodule
 
 
 @needs_pdk
+def test_ideas_may_use_all_of_systemverilog():
+    """Functions with control flow and arrays, which the built-in parser of Yosys refuses."""
+    design = load(ROOT / "designs" / "ppa" / "max8")
+    header = design.rtl[design.rtl.index("module") : design.rtl.index("always_comb")]
+    tree = header + """
+  typedef struct packed {logic [2:0] index; logic [7:0] value;} item_t;
+  function automatic item_t larger(input item_t p, input item_t q);
+    return (q.value > p.value) ? q : p;
+  endfunction
+  item_t [7:0] leaf;
+  always_comb begin
+    for (int i = 0; i < 8; i++) leaf[i] = '{index: i[2:0], value: values[8*i +: 8]};
+    {max_index, max_value} = larger(larger(larger(leaf[0], leaf[1]), larger(leaf[2], leaf[3])),
+                                    larger(larger(leaf[4], leaf[5]), larger(leaf[6], leaf[7])));
+  end
+endmodule
+"""
+    base = ppa.measure(design, signoff=False)
+    good = ideas.evaluate(design, tree, base, base, "delay")
+    assert good.status == "improved" and good.ppa and good.ppa.delay_ps < 0.6 * base.delay_ps
+    assert ideas.evaluate(design, tree.replace("q.value > p.value", "q.value >= p.value"), base, base, "delay").status == "not equivalent"
+
+
+@needs_pdk
 def test_ppa_is_reproducible():
     design = load(BENCH / "rr_arbiter")
     assert ppa.measure(design, signoff=False) == ppa.measure(design, signoff=False)

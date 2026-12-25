@@ -109,6 +109,26 @@ def _induct(design: Design, golden: str, timeout: float) -> Proof:
     return Proof("proven" if proven else "open", result.seconds, "" if proven else result.output[-400:])
 
 
+def _cec(design: Design, golden: str, timeout: float) -> Proof:
+    """Combinational equivalence with ABC. SAT sweeping finds equal points inside both circuits, so even a completely
+    different structure of an adder or a picker is proven quickly."""
+    with tempfile.TemporaryDirectory(prefix="slk_", ignore_cleanup_errors=True) as tmp:
+        work = Path(tmp)
+        spent = 0.0
+        for name, text in (("gold", golden), ("gate", design.rtl)):
+            (work / f"{name}.sv").write_text(text, encoding="utf-8", newline="\n")
+            script = f"read_verilog -sv {name}.sv; synth -flatten -top {design.name}; setundef -zero; aigmap; write_aiger {name}.aig"
+            result = tools.run(["yosys", "-q", "-p", script], work, 60)
+            spent += result.seconds
+            if not result.ok:
+                return Proof("error", spent, result.output[-400:])
+        result = tools.run(["yosys-abc", "-c", f"cec -T {int(timeout)} gold.aig gate.aig"], work, timeout + 15)
+    spent += result.seconds
+    if "Networks are equivalent" in result.output:
+        return Proof("proven", spent)
+    return Proof("refuted" if "NOT EQUIVALENT" in result.output else "timeout", spent, result.output.strip()[-200:])
+
+
 def prove(sources: dict[str, str], top: str, clocked: bool, depth: int = 16, timeout: float = 40.0) -> Proof:
     """A portfolio of engines, strongest first. The last ones only search for a bounded depth."""
     plan = [("prove", "abc pdr"), ("prove", "smtbmc bitwuzla")]
@@ -126,10 +146,14 @@ def equivalent(design: Design, golden: str, depth: int = 16, timeout: float = 40
     """Checks that design.rtl behaves exactly like the golden RTL, for every input sequence after a reset."""
     if design.rtl.split() == golden.split():
         return Proof("proven", 0.0, "identical text")
+    reference = design.with_rtl(golden)
+    if not reference.clock:
+        checked = _cec(design, golden, timeout)
+        if checked.status in ("proven", "refuted"):
+            return checked
     matched = _induct(design, golden, timeout)
     if matched.status == "proven":
         return matched
-    reference = design.with_rtl(golden)
     sources = {"gold.sv": rename_modules(golden, GOLD), "gate.sv": design.rtl, "miter.sv": miter(reference)}
     proof = prove(sources, "miter", bool(design.clock), depth, timeout)
     return Proof(proof.status, matched.seconds + proof.seconds, proof.detail, proof.depth)

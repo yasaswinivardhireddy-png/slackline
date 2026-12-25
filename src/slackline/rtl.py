@@ -79,6 +79,21 @@ def elaborate(rtl: str, top: str) -> dict[str, Any]:
         return netlist
 
 
+def plain_verilog(rtl: str, top: str) -> str:
+    """Translates SystemVerilog that the built-in parser of Yosys refuses, such as functions with control flow and arrays.
+
+    The slang frontend reads the full language. Every tool accepts the simple Verilog that comes out.
+    """
+    with tempfile.TemporaryDirectory(prefix="slk_", ignore_cleanup_errors=True) as tmp:
+        work = Path(tmp)
+        (work / "rtl.sv").write_text(rtl, encoding="utf-8", newline="\n")
+        script = f"read_slang --top {top} rtl.sv; hierarchy -check -top {top}; proc; flatten; opt_clean; write_verilog -noattr plain.v"
+        result = tools.run(["yosys", "-q", "-p", script], work, 60)
+        if not result.ok:
+            raise ElaborationError(result.output.strip()[-1500:])
+        return (work / "plain.v").read_text(encoding="utf-8")
+
+
 def rename_modules(rtl: str, suffix: str) -> str:
     """Gives every module in the text a new name, so that two versions can be simulated side by side."""
     names = MODULE.findall(rtl)

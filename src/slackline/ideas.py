@@ -13,10 +13,9 @@ from . import formal
 from .evals import module_from
 from .llm import ChatModel, ModelError
 from .ppa import Ppa, SynthesisError, measure
-from .rtl import Design, ElaborationError
+from .rtl import Design, ElaborationError, plain_verilog
 
-# How much worse the other metric may get: a faster block may cost area, but a smaller one must keep its speed.
-LIMITS = {"area": 1.10, "delay": 1.30}
+LIMITS = {"area": 1.25, "delay": 1.25}  # The other metric may get at most 25% worse.
 
 SYSTEM = """You are a microarchitect who improves the power, performance and area of RTL blocks.
 You get a block, its synthesis results on a 7 nm library and a goal. Answer with one better version of the block.
@@ -59,7 +58,7 @@ class Study:
             "area_change": round(change(self.best.area_um2, self.base.area_um2), 1),
             "delay_change": round(change(self.best.delay_ps, self.base.delay_ps), 1),
             "ideas": [{"text": i.text, "status": i.status, "ppa": i.ppa.as_dict() if i.ppa else None, "detail": i.detail,
-                       "seconds": round(i.seconds, 1)} for i in self.ideas],
+                       "seconds": round(i.seconds, 1), "rtl": i.rtl} for i in self.ideas],
             "prompt_tokens": self.tokens[0], "completion_tokens": self.tokens[1], "rtl": self.best_rtl,
         }  # fmt: skip
 
@@ -83,7 +82,13 @@ def evaluate(design: Design, rtl: str, best: Ppa, base: Ppa, goal: str, text: st
         return Idea(text, status, ppa, detail, rtl, time.perf_counter() - started)
 
     try:
-        if candidate.ports != design.ports:
+        try:
+            ports = candidate.ports
+        except ElaborationError:
+            rtl = plain_verilog(rtl, design.name)
+            candidate = design.with_rtl(rtl)
+            ports = candidate.ports
+        if ports != design.ports:
             return result("invalid", detail="The ports changed.")
         ppa = measure(candidate, signoff=False)
     except (ElaborationError, SynthesisError) as error:
