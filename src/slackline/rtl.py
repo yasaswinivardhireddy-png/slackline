@@ -79,6 +79,25 @@ def elaborate(rtl: str, top: str) -> dict[str, Any]:
         return netlist
 
 
+@functools.lru_cache(maxsize=512)
+def structural_errors(rtl: str, top: str) -> str:
+    """Conflicting drivers, combinational loops and undriven signals, or an empty text.
+
+    They have to be excluded before any proof. Two different drivers of one signal are a contradiction, and from a
+    contradiction everything follows: a solver would call such a circuit equivalent to any other. The check runs before
+    any cleanup, because opt_clean hides a constant that is wired to the output of a gate.
+    """
+    with tempfile.TemporaryDirectory(prefix="slk_", ignore_cleanup_errors=True) as tmp:
+        work = Path(tmp)
+        (work / "rtl.sv").write_text(rtl, encoding="utf-8", newline="\n")
+        script = f"read_verilog -sv rtl.sv; hierarchy -check -top {top}; proc; flatten; check -assert"
+        result = tools.run(["yosys", "-p", script], work, 60)
+    if result.ok:
+        return ""
+    found = [line for line in result.output.splitlines() if line.startswith(("Warning:", "ERROR:"))]
+    return "\n".join(dict.fromkeys(re.sub(r" \[\d+\]:?$", "", line) for line in found))[:600] or result.output[-400:]
+
+
 def plain_verilog(rtl: str, top: str) -> str:
     """Translates SystemVerilog that the built-in parser of Yosys refuses, such as functions with control flow and arrays.
 

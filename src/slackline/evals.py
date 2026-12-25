@@ -82,7 +82,7 @@ def judge(design: Design, patched: str) -> tuple[bool, str]:
     if not fresh.passed:
         return False, "wrong: fails with new seeds"
     proof = formal.equivalent(candidate, design.rtl)
-    return proof.status != "refuted", f"equivalence {proof.status}"
+    return proof.status not in ("refuted", "invalid"), f"equivalence {proof.status}"
 
 
 MODES: dict[str, Json] = {
@@ -104,6 +104,7 @@ def debug_task(model: ChatModel, design: Design, task: Json, mode: str, options:
         "accepted": outcome.fixed, "correct": correct, "note": note, "patches": outcome.patches, "turns": len(outcome.steps),
         "prompt_tokens": prompt, "completion_tokens": completion, "seconds": round(time.perf_counter() - started, 1),
         "root_cause": outcome.root_cause, "actions": [s.action for s in outcome.steps],
+        "patch": trace.unified_diff(broken_rtl(design, task), outcome.rtl, "rtl.sv") if outcome.fixed else "",
     }  # fmt: skip
 
 

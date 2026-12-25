@@ -16,7 +16,7 @@ from typing import Any
 from . import formal, trace
 from . import wave as wv
 from .llm import ChatModel, ModelError, Reply
-from .rtl import Design, ElaborationError
+from .rtl import Design, ElaborationError, structural_errors
 from .sim import SimResult, regress
 
 MAX_CHANGED_LINES = 12
@@ -187,6 +187,8 @@ def verify(design: Design, reference: str, seeds: range, cycles: int = 2000) -> 
             return Verdict(False, "lint", message="the ports changed")
     except ElaborationError as error:
         return Verdict(False, "lint", message=str(error)[-600:])
+    if problem := structural_errors(design.rtl, design.name):
+        return Verdict(False, "lint", message=problem)
     result = regress(design, reference, seeds, cycles)
     if result.status == "compile_error":
         return Verdict(False, "lint", message=result.log[-600:])

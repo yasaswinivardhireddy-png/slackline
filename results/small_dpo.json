@@ -1,0 +1,660 @@
+{
+ "suite": "small-model",
+ "adapter": "adapters\\dpo",
+ "tasks": 72,
+ "first_answer": 2.8,
+ "within_8": 12.5,
+ "accepted_but_wrong": 0,
+ "simulations_per_task": 5.4,
+ "sampling_seconds_per_task": 8.59,
+ "rows": [
+  {
+   "id": "axil_regs-m1",
+   "kind": "constant",
+   "sample": 0,
+   "simulated": 7,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "axil_regs-m2",
+   "kind": "operator",
+   "sample": 0,
+   "simulated": 3,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "axil_regs-m3",
+   "kind": "inversion",
+   "sample": 0,
+   "simulated": 4,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "axil_regs-m4",
+   "kind": "wrong signal",
+   "sample": 0,
+   "simulated": 3,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "axil_regs-m5",
+   "kind": "comparison",
+   "sample": 0,
+   "simulated": 6,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "axil_regs-m6",
+   "kind": "slice",
+   "sample": 0,
+   "simulated": 6,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "credit_tx-m1",
+   "kind": "wrong signal",
+   "sample": 0,
+   "simulated": 3,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "credit_tx-m2",
+   "kind": "comparison",
+   "sample": 0,
+   "simulated": 4,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "credit_tx-m3",
+   "kind": "inversion",
+   "sample": 0,
+   "simulated": 2,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "credit_tx-m4",
+   "kind": "operator",
+   "sample": 0,
+   "simulated": 5,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "credit_tx-m5",
+   "kind": "constant",
+   "sample": 0,
+   "simulated": 3,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "credit_tx-m6",
+   "kind": "missing term",
+   "sample": 0,
+   "simulated": 6,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "dma_ctrl-m1",
+   "kind": "constant",
+   "sample": 0,
+   "simulated": 4,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "dma_ctrl-m2",
+   "kind": "inversion",
+   "sample": 0,
+   "simulated": 8,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "dma_ctrl-m3",
+   "kind": "missing term",
+   "sample": 0,
+   "simulated": 8,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "dma_ctrl-m4",
+   "kind": "comparison",
+   "sample": 4,
+   "simulated": 4,
+   "correct": true,
+   "note": "equivalence proven",
+   "fix": "29: assign mem_we    = (state == WRITE);"
+  },
+  {
+   "id": "dma_ctrl-m5",
+   "kind": "operator",
+   "sample": 0,
+   "simulated": 8,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "dma_ctrl-m6",
+   "kind": "wrong signal",
+   "sample": 0,
+   "simulated": 6,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "gshare_bp-m1",
+   "kind": "constant",
+   "sample": 0,
+   "simulated": 4,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "gshare_bp-m2",
+   "kind": "wrong signal",
+   "sample": 0,
+   "simulated": 5,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "gshare_bp-m3",
+   "kind": "missing term",
+   "sample": 0,
+   "simulated": 6,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "gshare_bp-m4",
+   "kind": "operator",
+   "sample": 0,
+   "simulated": 8,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "gshare_bp-m5",
+   "kind": "slice",
+   "sample": 1,
+   "simulated": 1,
+   "correct": true,
+   "note": "equivalence proven",
+   "fix": "18: assign pred_index = pc[5:2] ^ ghr;"
+  },
+  {
+   "id": "gshare_bp-m6",
+   "kind": "inversion",
+   "sample": 2,
+   "simulated": 2,
+   "correct": true,
+   "note": "equivalence proven",
+   "fix": "23: if (!rst_n) begin"
+  },
+  {
+   "id": "hazard_sb-m1",
+   "kind": "inversion",
+   "sample": 0,
+   "simulated": 8,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "hazard_sb-m2",
+   "kind": "constant",
+   "sample": 0,
+   "simulated": 8,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "hazard_sb-m3",
+   "kind": "wrong signal",
+   "sample": 0,
+   "simulated": 7,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "hazard_sb-m4",
+   "kind": "comparison",
+   "sample": 0,
+   "simulated": 8,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "hazard_sb-m5",
+   "kind": "missing term",
+   "sample": 0,
+   "simulated": 7,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "hazard_sb-m6",
+   "kind": "operator",
+   "sample": 0,
+   "simulated": 7,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "lsu_align-m1",
+   "kind": "wrong signal",
+   "sample": 0,
+   "simulated": 6,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "lsu_align-m2",
+   "kind": "operator",
+   "sample": 4,
+   "simulated": 4,
+   "correct": true,
+   "note": "equivalence proven",
+   "fix": "17: assign shifted = mem_rdata >> {addr, 3'b000};"
+  },
+  {
+   "id": "lsu_align-m3",
+   "kind": "constant",
+   "sample": 0,
+   "simulated": 5,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "lsu_align-m4",
+   "kind": "inversion",
+   "sample": 0,
+   "simulated": 6,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "lsu_align-m5",
+   "kind": "slice",
+   "sample": 3,
+   "simulated": 3,
+   "correct": true,
+   "note": "equivalence proven",
+   "fix": "38: wstrb     = addr[1] ? 4'b1100 : 4'b0011;"
+  },
+  {
+   "id": "lsu_align-m6",
+   "kind": "comparison",
+   "sample": 0,
+   "simulated": 4,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "mac_pe-m1",
+   "kind": "wrong signal",
+   "sample": 0,
+   "simulated": 5,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "mac_pe-m2",
+   "kind": "inversion",
+   "sample": 0,
+   "simulated": 5,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "mac_pe-m3",
+   "kind": "constant",
+   "sample": 8,
+   "simulated": 6,
+   "correct": true,
+   "note": "equivalence proven",
+   "fix": "32: valid_q <= 1'b0;"
+  },
+  {
+   "id": "mac_pe-m4",
+   "kind": "operator",
+   "sample": 0,
+   "simulated": 6,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "mac_pe-m5",
+   "kind": "missing term",
+   "sample": 0,
+   "simulated": 6,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "mac_pe-m6",
+   "kind": "wrong signal",
+   "sample": 0,
+   "simulated": 7,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "rr_arbiter-m1",
+   "kind": "constant",
+   "sample": 0,
+   "simulated": 6,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "rr_arbiter-m2",
+   "kind": "wrong signal",
+   "sample": 0,
+   "simulated": 4,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "rr_arbiter-m3",
+   "kind": "inversion",
+   "sample": 0,
+   "simulated": 1,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "rr_arbiter-m4",
+   "kind": "operator",
+   "sample": 0,
+   "simulated": 3,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "rr_arbiter-m5",
+   "kind": "branches",
+   "sample": 3,
+   "simulated": 3,
+   "correct": true,
+   "note": "equivalence proven",
+   "fix": "38: gnt       <= any ? 4'b0001 << pick : 4'b0000;"
+  },
+  {
+   "id": "rr_arbiter-m6",
+   "kind": "comparison",
+   "sample": 0,
+   "simulated": 5,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "rv_alu-m1",
+   "kind": "wrong signal",
+   "sample": 0,
+   "simulated": 8,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "rv_alu-m2",
+   "kind": "constant",
+   "sample": 0,
+   "simulated": 8,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "rv_alu-m3",
+   "kind": "operator",
+   "sample": 0,
+   "simulated": 7,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "rv_alu-m4",
+   "kind": "branches",
+   "sample": 0,
+   "simulated": 6,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "rv_alu-m5",
+   "kind": "comparison",
+   "sample": 0,
+   "simulated": 3,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "rv_alu-m6",
+   "kind": "wrong signal",
+   "sample": 0,
+   "simulated": 6,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "sync_fifo-m1",
+   "kind": "operator",
+   "sample": 0,
+   "simulated": 3,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "sync_fifo-m2",
+   "kind": "inversion",
+   "sample": 8,
+   "simulated": 7,
+   "correct": true,
+   "note": "equivalence proven",
+   "fix": "30: assign do_pop       = pop && !empty;"
+  },
+  {
+   "id": "sync_fifo-m3",
+   "kind": "missing term",
+   "sample": 0,
+   "simulated": 4,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "sync_fifo-m4",
+   "kind": "wrong signal",
+   "sample": 0,
+   "simulated": 7,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "sync_fifo-m5",
+   "kind": "constant",
+   "sample": 0,
+   "simulated": 6,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "sync_fifo-m6",
+   "kind": "comparison",
+   "sample": 0,
+   "simulated": 5,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "tlb4-m1",
+   "kind": "wrong signal",
+   "sample": 0,
+   "simulated": 8,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "tlb4-m2",
+   "kind": "constant",
+   "sample": 0,
+   "simulated": 6,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "tlb4-m3",
+   "kind": "operator",
+   "sample": 0,
+   "simulated": 7,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "tlb4-m4",
+   "kind": "inversion",
+   "sample": 0,
+   "simulated": 6,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "tlb4-m5",
+   "kind": "slice",
+   "sample": 0,
+   "simulated": 6,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "tlb4-m6",
+   "kind": "missing term",
+   "sample": 0,
+   "simulated": 8,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "uart_tx-m1",
+   "kind": "branches",
+   "sample": 0,
+   "simulated": 5,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "uart_tx-m2",
+   "kind": "constant",
+   "sample": 1,
+   "simulated": 1,
+   "correct": true,
+   "note": "equivalence proven",
+   "fix": "28: START:   tx = 1'b0;"
+  },
+  {
+   "id": "uart_tx-m3",
+   "kind": "wrong signal",
+   "sample": 0,
+   "simulated": 7,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "uart_tx-m4",
+   "kind": "inversion",
+   "sample": 0,
+   "simulated": 4,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "uart_tx-m5",
+   "kind": "comparison",
+   "sample": 0,
+   "simulated": 8,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  },
+  {
+   "id": "uart_tx-m6",
+   "kind": "operator",
+   "sample": 0,
+   "simulated": 7,
+   "correct": false,
+   "note": "",
+   "fix": ""
+  }
+ ]
+}

@@ -5,15 +5,17 @@ An idea can come from an engineer or from a model. Both go through evaluate(), s
 
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import formal
+from . import formal, sim
 from .evals import module_from
 from .llm import ChatModel, ModelError
 from .ppa import Ppa, SynthesisError, measure
-from .rtl import Design, ElaborationError, plain_verilog
+from .rtl import Design, ElaborationError, plain_verilog, structural_errors
+from .wave import show
 
 LIMITS = {"area": 1.25, "delay": 1.25}  # The other metric may get at most 25% worse.
 
@@ -73,9 +75,19 @@ def better(new: Ppa, old: Ppa, base: Ppa, goal: str) -> bool:
     return new.delay_ps < 0.995 * old.delay_ps and new.area_um2 <= LIMITS[goal] * base.area_um2
 
 
+def counterexample(design: Design, result: sim.SimResult) -> str:
+    """The inputs of the first wrong output, so that the author of an idea can follow the mistake."""
+    if not result.mismatches or not result.wave:
+        return result.log[-300:]
+    first = result.mismatches[0]
+    inputs = ", ".join(f"{p.name}={show(result.wave.at(p.name, first.cycle))}" for p in design.inputs)
+    return f"With {inputs} the output {first.signal} must be 0x{first.expected}, but it is 0x{first.got}."
+
+
 def evaluate(design: Design, rtl: str, best: Ppa, base: Ppa, goal: str, text: str = "", timeout: float = 90.0) -> Idea:
     """Checks one idea. Cheap checks come first: elaboration, then synthesis, and the proof only when there is a gain."""
     started = time.perf_counter()
+    rtl = rtl.encode("ascii", "replace").decode()  # Typographic characters in comments confuse some tools.
     candidate = design.with_rtl(rtl)
 
     def result(status: str, ppa: Ppa | None = None, detail: str = "") -> Idea:
@@ -90,11 +102,19 @@ def evaluate(design: Design, rtl: str, best: Ppa, base: Ppa, goal: str, text: st
             ports = candidate.ports
         if ports != design.ports:
             return result("invalid", detail="The ports changed.")
+        if problem := structural_errors(rtl, design.name):
+            return result("invalid", detail=problem)
         ppa = measure(candidate, signoff=False)
     except (ElaborationError, SynthesisError) as error:
         return result("invalid", detail=str(error)[-400:])
     if not better(ppa, best, base, goal):
         return result("no gain", ppa)
+    # The simulation is independent of the proof tools, and its first mismatch shows the model what to repair.
+    simulated = sim.regress(candidate, design.rtl, range(1, 4))
+    if simulated.status == "compile_error":
+        return result("invalid", detail=simulated.log[-400:])
+    if not simulated.passed:
+        return result("not equivalent", detail=counterexample(design, simulated))
     proof = formal.equivalent(candidate, design.rtl, timeout=timeout)
     if proof.status == "refuted":
         return result("not equivalent", detail="The formal check found inputs with a different output.")
@@ -114,11 +134,13 @@ def explore(model: ChatModel, design: Design, goal: str, rounds: int = 5, option
     tokens = [0, 0]
     for _ in range(rounds):
         log = "\n".join(f"{n}. {i.text or 'Idea'} -> {i.summary(base)}" for n, i in enumerate(study.ideas, 1))
+        last = next((i for i in study.ideas[-1:] if i.rtl and i.status in ("invalid", "not equivalent")), None)
         prompt = (
             f"Goal: {wanted}\nOriginal: area {base.area_um2} um2, delay {base.delay_ps} ps.\n"
             + (f"Best so far: area {study.best.area_um2} um2, delay {study.best.delay_ps} ps.\n" if study.best != base else "")
-            + (f"\nIdeas that were already tried:\n{log}\nPropose something different.\n" if log else "")
-            + f"\n```verilog\n{study.best_rtl}```"
+            + (f"\nIdeas that were already tried:\n{log}\nPropose something different, or repair an idea that failed.\n" if log else "")
+            + f"\n```verilog\n{study.best_rtl}```\n"
+            + (f"\nYour last version is wrong. Repair it, unless you have a better idea:\n```verilog\n{last.rtl}```\n" if last else "")
         )
         try:
             reply = model.chat([{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}], **(options or {}))
@@ -127,7 +149,8 @@ def explore(model: ChatModel, design: Design, goal: str, rounds: int = 5, option
             continue
         tokens[0] += reply.prompt_tokens
         tokens[1] += reply.completion_tokens
-        text = next((line.strip() for line in reply.text.splitlines() if line.strip().startswith("Idea:")), "")[:300]
+        stated = re.search(r"Idea:\W*(.+)", reply.text)  # Sometimes the text starts on the next line.
+        text = stated.group(1).strip()[:300] if stated else ""
         idea = evaluate(design, module_from(reply.text), study.best, base, goal, text)
         study.ideas.append(idea)
         if idea.status == "improved" and idea.ppa:

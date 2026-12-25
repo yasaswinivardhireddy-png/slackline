@@ -8,16 +8,17 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import tools
-from .rtl import Design, rename_modules
+from .rtl import Design, rename_modules, structural_errors
 
 GOLD = "__gold"
 
 
 @dataclass(frozen=True)
 class Proof:
-    """proven: holds for ever. bounded: holds for `depth` cycles, no proof beyond. refuted: there is a counterexample."""
+    """proven: holds for ever. bounded: holds for `depth` cycles, no proof beyond. refuted: there is a counterexample.
+    invalid: the circuit contradicts itself, so nothing can be proven about it."""
 
-    status: str  # proven, bounded, refuted, error
+    status: str  # proven, bounded, refuted, invalid, timeout, error
     seconds: float
     detail: str = ""
     depth: int = 0
@@ -146,6 +147,8 @@ def equivalent(design: Design, golden: str, depth: int = 16, timeout: float = 40
     """Checks that design.rtl behaves exactly like the golden RTL, for every input sequence after a reset."""
     if design.rtl.split() == golden.split():
         return Proof("proven", 0.0, "identical text")
+    if problem := structural_errors(design.rtl, design.name):
+        return Proof("invalid", 0.0, problem)
     reference = design.with_rtl(golden)
     if not reference.clock:
         checked = _cec(design, golden, timeout)
@@ -162,5 +165,7 @@ def check_properties(design: Design, depth: int = 16, timeout: float = 40.0) -> 
     """Proves the assertions of the design, or returns None when it has none."""
     if not design.props:
         return None
+    if problem := structural_errors(design.rtl, design.name):
+        return Proof("invalid", 0.0, problem)
     sources = {"rtl.sv": design.rtl, "props.sv": design.props, "top.sv": property_top(design)}
     return prove(sources, "property_top", bool(design.clock), depth, timeout)

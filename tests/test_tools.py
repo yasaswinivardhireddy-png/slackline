@@ -158,6 +158,17 @@ def test_a_patch_that_only_satisfies_the_quick_seeds_is_rejected():
     assert not verify(almost, design.rtl, quick).accepted
 
 
+def test_a_contradiction_is_never_a_proof():
+    """Two drivers of one signal. Without the structural check, the induction engine calls this wrong picker proven."""
+    design = load(ROOT / "designs" / "ppa" / "rr_pick16")
+    for other in ("16'd1", "req", "grant ^ req"):  # A constant, an input and a combinational loop.
+        wrong = design.rtl.replace("endmodule", f"  assign grant = {other};\nendmodule")
+        assert formal.equivalent(design.with_rtl(wrong), design.rtl).status == "invalid", other
+    counter = load(BENCH / "credit_tx")
+    doubled = counter.rtl.replace("  assign send ", "  always_ff @(posedge clk) credit_error <= 1'b1;\n  assign send ")
+    assert not verify(counter.with_rtl(doubled), counter.rtl, range(1, 2)).accepted
+
+
 def test_model_never_sees_the_reference_source():
     task = next(t for t in evals.load_bugs(BENCH) if t["design"] == "rv_alu")
     design = load(BENCH / "rv_alu")
