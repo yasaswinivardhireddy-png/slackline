@@ -101,32 +101,29 @@ class ScriptedModel:
         return Reply("", [ToolCall("1", name, arguments)] if name else [], 10, 5)
 
 
-def propose(cause: str, line: int, code: str) -> tuple[str, dict[str, Any]]:
-    return "propose_fix", {"root_cause": cause, "edits": [{"first_line": line, "last_line": line, "code": code}]}
-
-
-def _line(design: Design, text: str) -> int:
-    return next(i for i, line in enumerate(design.rtl.splitlines(), 1) if text in line)
+def propose(cause: str, old: str, new: str) -> tuple[str, dict[str, Any]]:
+    return "propose_fix", {"root_cause": cause, "edits": [{"old": old, "new": new}]}
 
 
 def test_agent_uses_feedback_and_stops_at_a_verified_patch():
     broken = fifo("(count == DEPTH)", "(count == DEPTH - 4'd1)")
-    n = _line(broken, "assign full ")
+    wrong = "(count == DEPTH - 4'd1)"
     model = ScriptedModel(
         ("show_wave", {"signals": ["count", "full"], "first_cycle": 0, "last_cycle": 5}),
-        propose("guess", n, "assign full = (count == 4'd6);"),
-        propose("off by one", n, "assign full = (count == DEPTH);"),
+        propose("typo", wrong, "(cuont == DEPTH)"),  # Does not compile, so it does not count as an attempt.
+        propose("guess", wrong, "(count == 4'd6)"),
+        propose("off by one", wrong, "(count == DEPTH)"),
     )
     outcome = DebugAgent(model).run(broken, fifo().rtl)
     assert outcome.fixed and outcome.patches == 2 and outcome.root_cause == "off by one"
-    assert "count" in model.seen[1] and model.seen[2].startswith("Rejected by the simulation")
+    assert "count" in model.seen[1] and model.seen[2].startswith("Rejected at lint")
+    assert model.seen[3].startswith("Rejected by the simulation") and "+  assign full         = (count == 4'd6);" in model.seen[3]
     assert formal.equivalent(fifo().with_rtl(outcome.rtl), fifo().rtl).status == "proven"
 
 
 def test_agent_gives_up_within_its_budget():
     broken = fifo("(count == DEPTH)", "(count == DEPTH - 4'd1)")
-    n = _line(broken, "assign full ")
-    bad = propose("?", n, "assign full = 1'b0;")
+    bad = propose("?", "(count == DEPTH - 4'd1)", "1'b0")
     outcome = DebugAgent(ScriptedModel(bad, ("", {}), bad), max_patches=2).run(broken, fifo().rtl)
     assert not outcome.fixed and outcome.rtl == broken.rtl and outcome.patches == 2
 
@@ -193,7 +190,7 @@ def test_regression_reruns_only_what_changed(tmp_path):
 
 
 def test_benchmark_summary_counts_wrong_patches_separately():
-    row = {"suite": "debug", "model": "m", "mode": "agent", "kind": "slice", "completion_tokens": 10, "seconds": 1.0}
+    row = {"suite": "debug", "model": "m", "mode": "agent", "kind": "slice", "completion_tokens": 10, "seconds": 1.0, "patches": 1}
     good = {"accepted": True, "correct": True, "note": "equivalence proven"}
     bad = {"accepted": True, "correct": False, "note": "wrong"}
     rows = [row | good, row | bad, row | {"accepted": False, "correct": False, "note": ""}]

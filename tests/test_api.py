@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from slackline import evals, flow, tools
+from slackline import flow, tools
 from slackline.rtl import load
 from slackline.sched import Scheduler, Worker
 from slackline.store import Store
@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from slackline.api import create_app  # noqa: E402
 
-from .test_tools import ScriptedModel, _line  # noqa: E402
+from .test_tools import ScriptedModel, propose  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 BENCH = ROOT / "designs" / "bench"
@@ -31,12 +31,8 @@ pytestmark = pytest.mark.skipif(
 @pytest.fixture
 def client(tmp_path):
     store = Store(f"sqlite:///{(tmp_path / 'api.db').as_posix()}")
-    task = next(t for t in evals.load_bugs(BENCH) if t["id"] == "sync_fifo-h2")
-    broken = load(BENCH / "sync_fifo").with_rtl(evals.broken_rtl(load(BENCH / "sync_fifo"), task))
-    n = _line(broken, "assign do_push")
-    edit = {"first_line": n, "last_line": n, "code": "assign do_push = push && !full;"}
-    fix = {"root_cause": "A push was accepted while full.", "edits": [edit]}
-    with TestClient(create_app(ROOT, store, ScriptedModel(("search_docs", {"query": "push while full"}), ("propose_fix", fix)))) as c:
+    fix = propose("A push was accepted while full.", "(!full || pop)", "!full")
+    with TestClient(create_app(ROOT, store, ScriptedModel(("search_docs", {"query": "push while full"}), fix))) as c:
         c.store = store
         yield c
     store.close()
@@ -62,7 +58,8 @@ def test_debug_session_ends_with_a_verified_patch_that_is_remembered(client):
         time.sleep(0.3)
     assert state["state"] == "fixed" and [s["action"] for s in state["steps"]] == ["search_docs", "propose_fix"]
     assert "Storage and pointers" in state["steps"][0]["result"]
-    assert "-  assign do_push      = push && (!full || pop);" in state["patch"] and "+  assign do_push = push && !full;" in state["patch"]
+    assert "-  assign do_push      = push && (!full || pop);" in state["patch"]
+    assert "+  assign do_push      = push && !full;" in state["patch"]
     hits = client.get("/api/search", params={"q": "push accepted while full", "limit": 3}).json()
     assert "fixes" in [h["source"] for h in hits]
 

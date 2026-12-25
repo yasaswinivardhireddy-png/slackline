@@ -6,6 +6,7 @@ simulation seed and keeps all assertions proven.
 
 from __future__ import annotations
 
+import difflib
 import re
 import time
 from collections.abc import Callable
@@ -24,7 +25,7 @@ SYSTEM = """You debug RTL for a chip design team. A simulation of one block disa
 Find the root cause and repair the block with the smallest edit that makes it follow its specification.
 Rules:
 - The specification is right and the RTL is wrong. There is one root cause, usually on one line.
-- Line numbers refer to the RTL listing. An edit replaces the lines first_line to last_line with new code.
+- An edit quotes the lines that it replaces. Copy them exactly from the listing, without the line numbers.
 - Do not change the module header, and do not rewrite code that is already correct.
 - Never special-case the failing cycle or its values. The fix is also checked with other stimulus and by formal proof.
 Work by calling the tools. Call propose_fix as soon as you know the cause."""
@@ -43,11 +44,13 @@ PROPOSE = {
                     "items": {
                         "type": "object",
                         "properties": {
-                            "first_line": {"type": "integer"},
-                            "last_line": {"type": "integer"},
-                            "code": {"type": "string", "description": "Complete new text of these lines, without line numbers."},
+                            "old": {
+                                "type": "string",
+                                "description": "Complete lines of the RTL that are replaced, copied exactly and without line numbers.",
+                            },
+                            "new": {"type": "string", "description": "The lines that take their place. Empty to delete them."},
                         },
-                        "required": ["first_line", "last_line", "code"],
+                        "required": ["old", "new"],
                     },
                 },
             },
@@ -117,34 +120,54 @@ class PatchError(ValueError):
     pass
 
 
+def _plain(line: str) -> str:
+    """A line without its listing number and with single spaces, for comparison."""
+    return " ".join(re.sub(r"^\s*\d+ {2}", "", line).split())
+
+
 def apply_edits(rtl: str, edits: list[dict[str, Any]]) -> str:
-    """Applies line edits from the bottom up. The module header and large rewrites are off limits."""
+    """Replaces quoted lines. Models copy text reliably but miscount lines, so an edit names what it replaces.
+
+    The module header and large rewrites are off limits.
+    """
     source = rtl.splitlines()
     header = next((i + 1 for i, line in enumerate(source) if line.strip().startswith(");")), 0)
     if not edits:
         raise PatchError("no edits given")
-    changed = 0
-    try:
-        spans = sorted(((int(e["first_line"]), int(e["last_line"]), str(e["code"])) for e in edits), reverse=True)
-    except (KeyError, TypeError, ValueError) as error:
-        raise PatchError("every edit needs first_line, last_line and code") from error
-    above = len(source) + 1
-    for first, last, code in spans:
-        if not header < first <= last <= len(source):
-            raise PatchError(f"lines {first} to {last} are outside the module body ({header + 1} to {len(source)})")
-        if last >= above:
-            raise PatchError("edits overlap")
-        above = first
-        new = [re.sub(r"^\s*\d+(?: {2}|\t)(?=\s*\S)", "", line) for line in code.rstrip("\n").splitlines()]
-        if len(new) == 1 and first == last and new[0] == new[0].lstrip():
-            old = source[first - 1]
-            new[0] = old[: len(old) - len(old.lstrip())] + new[0]
-        changed += max(len(new), last - first + 1)
-        source[first - 1 : last] = new
+    for edit in edits:
+        if not isinstance(edit, dict) or not isinstance(edit.get("old"), str) or not isinstance(edit.get("new"), str):
+            raise PatchError("every edit needs the texts old and new")
+        old = [line for line in edit["old"].splitlines() if line.strip()]
+        new = [re.sub(r"^\s*\d+ {2}(?=\s*\S)", "", line) for line in edit["new"].rstrip().splitlines()]
+        if not old:
+            raise PatchError("old is empty; quote the lines to replace, or the line next to an insertion")
+        wanted = [_plain(line) for line in old]
+        found = [i for i in range(header, len(source) - len(old) + 1) if [_plain(x) for x in source[i : i + len(old)]] == wanted]
+        if not found and len(old) == 1:  # A part of one line is as good, as long as it is unique.
+            parts = [i for i in range(header, len(source)) if old[0].strip() in source[i]]
+            if len(parts) == 1 and len(new) <= 1:
+                line = source[parts[0]]
+                source[parts[0]] = line.replace(old[0].strip(), new[0].strip() if new else "", 1)
+                continue
+            found = parts if len(parts) > 1 else []
+        if not found:
+            raise PatchError(f"these lines are not in the module body: {old[0].strip()!r}")
+        if len(found) > 1:
+            places = ", ".join(str(i + 1) for i in found)
+            raise PatchError(f"the quoted text appears several times (lines {places}); quote a neighbouring line as well")
+        start = found[0]
+        before = source[start]
+        if new and new[0] == new[0].lstrip():  # The indentation was dropped: restore it from the old text.
+            indent = before[: len(before) - len(before.lstrip())]
+            new = [indent + line if line.strip() else line for line in new]
+        source[start : start + len(old)] = new
+    patched = "\n".join(source) + "\n"
+    changed = max(sum(d[0] == sign for d in difflib.ndiff(rtl.splitlines(), source)) for sign in "+-")
+    if changed == 0:
+        raise PatchError("the edit changes nothing")
     if changed > MAX_CHANGED_LINES:
         raise PatchError(f"{changed} changed lines; a fix may change at most {MAX_CHANGED_LINES}")
-    return "\n".join(source) + "\n"
-
+    return patched
 
 @dataclass
 class Verdict:
@@ -163,6 +186,8 @@ def verify(design: Design, reference: str, seeds: range, cycles: int = 2000) -> 
     except ElaborationError as error:
         return Verdict(False, "lint", message=str(error)[-600:])
     result = regress(design, reference, seeds, cycles)
+    if result.status == "compile_error":
+        return Verdict(False, "lint", message=result.log[-600:])
     if not result.passed:
         return Verdict(False, "simulation", result)
     proof = formal.check_properties(design)
@@ -176,7 +201,7 @@ class DebugAgent:
         self,
         model: ChatModel,
         search: Callable[[str], str] | None = None,
-        max_turns: int = 8,
+        max_turns: int = 10,
         max_patches: int = 4,
         seeds: range = range(1, 4),
         use_trace: bool = True,
@@ -213,8 +238,9 @@ class DebugAgent:
             for i, call in enumerate(reply.calls):
                 started = time.perf_counter()
                 if call.name == "propose_fix":
-                    outcome.patches += 1
                     text, verdict = self._try(design, reference, call.arguments)
+                    # An edit that does not apply or compile says nothing about the diagnosis and costs only a turn.
+                    outcome.patches += verdict is not None and verdict.stage != "lint"
                     if verdict and verdict.accepted:
                         outcome.fixed = True
                         outcome.rtl = apply_edits(design.rtl, call.arguments["edits"])
@@ -258,9 +284,10 @@ class DebugAgent:
             return "Accepted: all checks pass.", verdict
         if verdict.stage == "simulation" and verdict.result:
             detail = trace.report(patched, verdict.result, window=4, max_signals=12).split("\nStatements that drive")[0]
+            diff = "\n".join(trace.unified_diff(design.rtl, patched.rtl, "rtl.sv").splitlines()[2:])
             return (
-                "Rejected by the simulation. Your edit was undone, so line numbers still refer to the original listing.\n"
-                f"With your edit:\n{detail}\nThink again about the root cause.",
+                f"Rejected by the simulation. Your edit was undone:\n{diff}\n\nWith your edit:\n{detail}\n"
+                "Think again about the root cause. The specification describes every behaviour that is checked.",
                 verdict,
             )
         return f"Rejected at {verdict.stage}: {verdict.message}. Your edit was undone.", verdict

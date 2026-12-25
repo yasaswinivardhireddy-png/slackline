@@ -43,35 +43,43 @@ def store(tmp_path):
 # --- Patches ---
 
 
-def test_edit_replaces_lines_and_keeps_the_indentation():
-    assert "  assign y = !a;\n" in apply_edits(RTL, [{"first_line": 5, "last_line": 5, "code": "assign y = !a;"}])
+def edit(old: str, new: str) -> list[dict[str, str]]:
+    return [{"old": old, "new": new}]
 
 
-def test_edits_are_applied_from_the_bottom_so_line_numbers_stay_valid():
-    edits = [{"first_line": 5, "last_line": 5, "code": "  assign y = 0;\n  // extra"}, {"first_line": 7, "last_line": 7, "code": "  // 2"}]
-    assert apply_edits(RTL, edits).splitlines()[4:8] == ["  assign y = 0;", "  // extra", "  // one", "  // 2"]
+def test_edit_replaces_quoted_lines_and_keeps_the_indentation():
+    assert "  assign y = !a;\n" in apply_edits(RTL, edit("assign y = a;", "assign y = !a;"))
+    assert apply_edits(RTL, edit("  assign y = a;\n  // one", "  assign y = 0;\n  // extra\n  // 1")).splitlines()[4:8] == [
+        "  assign y = 0;", "  // extra", "  // 1", "  // two",
+    ]  # fmt: skip
+
+
+def test_listing_numbers_and_spacing_do_not_matter():
+    assert "  assign y = 0;\n" in apply_edits(RTL, edit("  5    assign   y = a;", "  5    assign y = 0;"))
+
+
+def test_a_unique_part_of_a_line_can_be_replaced_and_lines_can_be_deleted():
+    assert "assign y = ~a;" in apply_edits(RTL, edit("= a;", "= ~a;"))
+    assert "// two" not in apply_edits(RTL, edit("  // two", ""))
 
 
 @pytest.mark.parametrize(
-    "edits",
+    ("edits", "reason"),
     [
-        [],
-        [{"first_line": 2, "last_line": 2, "code": "  input logic b,"}],  # The header is off limits.
-        [{"first_line": 5, "last_line": 99, "code": "x"}],
-        [{"first_line": 5, "last_line": 6, "code": "x"}, {"first_line": 6, "last_line": 6, "code": "y"}],
-        [{"first_line": 5, "last_line": 5, "code": "\n".join("abcdefghijklmnop")}],  # A rewrite, not a fix.
-        [{"first_line": "five", "last_line": 5, "code": "x"}],
-        [{"last_line": 5, "code": "x"}],
+        ([], "no edits"),
+        (edit("  input  logic a,", "  input  logic b,"), "not in the module body"),  # The header is off limits.
+        (edit("assign y = b;", "assign y = 0;"), "not in the module body"),
+        (edit("  //", "  // x"), "several times"),
+        (edit("", "assign y = 0;"), "old is empty"),
+        (edit("assign y = a;", "assign y = a;"), "changes nothing"),
+        (edit("assign y = a;", "\n".join(f"wire w{i};" for i in range(20))), "at most 12"),  # A rewrite, not a fix.
+        ([{"old": "assign y = a;"}], "old and new"),
+        (["assign y = 0;"], "old and new"),
     ],
 )
-def test_unsafe_or_malformed_edits_are_refused(edits):
-    with pytest.raises(PatchError):
+def test_unsafe_or_malformed_edits_are_refused_with_a_reason(edits, reason):
+    with pytest.raises(PatchError, match=reason):
         apply_edits(RTL, edits)
-
-
-def test_line_numbers_copied_from_the_listing_are_removed():
-    assert apply_edits(RTL, [{"first_line": 5, "last_line": 5, "code": "  5    assign y = 0;"}]).splitlines()[4] == "  assign y = 0;"
-
 
 # --- Waveforms ---
 

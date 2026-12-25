@@ -89,7 +89,7 @@ MODES: dict[str, Json] = {
     "log": {"max_turns": 1, "max_patches": 1, "use_trace": False},  # One answer from the simulator log.
     "trace": {"max_turns": 1, "max_patches": 1, "use_trace": True},  # One answer with waveform and driver trace.
     # The full loop. The first attempt has the same effort as the other modes.
-    "agent": {"max_turns": 8, "max_patches": 4, "use_trace": True, "efforts": ("low", "medium", "medium", "high")},
+    "agent": {"max_turns": 10, "max_patches": 4, "use_trace": True, "efforts": ("low", "medium", "medium", "high")},
 }
 
 
@@ -226,6 +226,7 @@ def summarize(rows: Iterable[Json]) -> Json:
                 "accepted": len(accepted),
                 "accepted_but_wrong": sum(not r["correct"] for r in accepted),
                 "proven_equivalent": sum(r["note"] == "equivalence proven" for r in accepted),
+                "fixed_by_first_patch": sum(r["correct"] and r["patches"] == 1 for r in items),
                 "by_kind": {
                     k: f"{sum(r['correct'] for r in items if r['kind'] == k)}/{sum(r['kind'] == k for r in items)}"
                     for k in sorted({r["kind"] for r in items})
