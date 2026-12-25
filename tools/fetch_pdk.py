@@ -10,6 +10,8 @@ import gzip
 import hashlib
 import re
 import sys
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -69,11 +71,23 @@ def merge(texts: list[str]) -> str:
     return "library (asap7_rvt_tt) {\n" + "\n".join([*head, *groups.values()]) + "\n}\n"
 
 
+def download(url: str, attempts: int = 6) -> bytes:
+    for attempt in range(attempts):
+        try:
+            with urllib.request.urlopen(url, timeout=120) as response:
+                data: bytes = response.read()
+                return data
+        except (urllib.error.URLError, TimeoutError, ConnectionError):  # The file host refuses connections when it is busy.
+            if attempt == attempts - 1:
+                raise
+            time.sleep(3 * 2**attempt)
+    raise AssertionError("unreachable")
+
+
 def main(target: Path) -> None:
     texts = []
     for name in FILES:
-        with urllib.request.urlopen(BASE + name, timeout=120) as response:
-            data = response.read()
+        data = download(BASE + name)
         texts.append((gzip.decompress(data) if name.endswith(".gz") else data).decode("utf-8", errors="replace"))
     merged = merge(texts)
     target.parent.mkdir(parents=True, exist_ok=True)

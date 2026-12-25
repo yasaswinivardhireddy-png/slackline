@@ -169,6 +169,7 @@ def apply_edits(rtl: str, edits: list[dict[str, Any]]) -> str:
         raise PatchError(f"{changed} changed lines; a fix may change at most {MAX_CHANGED_LINES}")
     return patched
 
+
 @dataclass
 class Verdict:
     accepted: bool
