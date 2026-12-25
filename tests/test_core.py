@@ -269,7 +269,7 @@ def test_bottleneck_report_follows_the_critical_path(store):
     run_id, _ = _run(store, jobs, slow)
     report = flow.bottlenecks(store, run_id)
     assert [j["job"] for j in report["critical_path"]] == ["a", "b", "d"]
-    assert report["steps"][0]["step"] == "slow" and "slow" in report["advice"]
+    assert report["steps"][0]["step"] == "slow" and "longest job is b " in report["advice"]
 
 
 # --- Benchmark ---

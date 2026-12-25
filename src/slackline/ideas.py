@@ -10,7 +10,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import formal, sim
+from . import formal, sim, tools
 from .evals import module_from
 from .llm import ChatModel, ModelError
 from .ppa import Ppa, SynthesisError, measure
@@ -31,7 +31,7 @@ Answer with one sentence that starts with "Idea:" and then the complete module i
 @dataclass
 class Idea:
     text: str
-    status: str  # improved, no gain, not equivalent, not proven, invalid
+    status: str  # improved, no gain, not equivalent, not proven, invalid, tool error, model error
     ppa: Ppa | None = None
     detail: str = ""
     rtl: str = ""
@@ -107,6 +107,8 @@ def evaluate(design: Design, rtl: str, best: Ppa, base: Ppa, goal: str, text: st
         ppa = measure(candidate, signoff=False)
     except (ElaborationError, SynthesisError) as error:
         return result("invalid", detail=str(error)[-400:])
+    except tools.ToolError as error:
+        return result("tool error", detail=str(error)[-400:])
     if not better(ppa, best, base, goal):
         return result("no gain", ppa)
     # The simulation is independent of the proof tools, and its first mismatch shows the model what to repair.

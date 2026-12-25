@@ -14,7 +14,7 @@ from .sched import Job, StepFunction
 from .store import Row, Store
 
 Blob = Any
-STEP_VERSION = "3"  # Raised when a step changes its meaning, which makes old results invalid.
+STEP_VERSION = "4"  # Raised when a step changes its meaning, which makes old results invalid.
 
 TOOLS = {
     "lint": ["verilator"],
@@ -124,11 +124,12 @@ def bottlenecks(store: Store, run_id: str) -> dict[str, Any]:
     total = max(r["finished"] for r in rows.values()) - start
     busy = sum(r["finished"] - r["started"] for r in chain)
     waited = sum(max(0.0, r["started"] - (r["ready"] or r["created"])) for r in chain)
-    slowest = max(steps.items(), key=lambda kv: kv[1]["work"])
+    longest = max(chain, key=lambda r: r["finished"] - r["started"])
     if waited > busy:
         advice = f"Jobs on the critical path waited {waited:.1f} s for a free worker and ran {busy:.1f} s. More workers will help."
     else:
-        advice = f"The critical path is work, not waiting. Make {chain[-1]['step']} or the largest step, {slowest[0]}, faster."
+        seconds = longest["finished"] - longest["started"]
+        advice = f"The critical path is work, not waiting. Its longest job is {longest['name']} with {seconds:.1f} s."
     return {
         "seconds": round(total, 2),
         "steps": [{"step": k, **{m: round(v, 2) for m, v in s.items()}} for k, s in sorted(steps.items(), key=lambda kv: -kv[1]["work"])],

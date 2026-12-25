@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -254,3 +255,22 @@ def test_benchmark_summary_counts_wrong_patches_separately():
     rows = [row | good, row | bad, row | {"accepted": False, "correct": False, "note": ""}]
     entry = evals.summarize(json.loads(json.dumps(rows)))["debug"]["m"]["agent"]
     assert (entry["fixed"], entry["accepted_but_wrong"], entry["proven_equivalent"]) == (1, 1, 1)
+
+
+def test_a_crash_of_the_synthesis_tool_is_not_blamed_on_the_design(monkeypatch: pytest.MonkeyPatch):
+    design = load(ROOT / "designs" / "ppa" / "add32")
+    real = tools.run
+    for output, error in (
+        ("2.24. Re-integrating ABC results.", tools.ToolError),
+        ("ERROR: Can't open ABC output file `/tmp/yosys-abc-x/output.blif'.", tools.ToolError),
+        ("rtl.sv:7: ERROR: Module `x' is not part of the design.", ppa.SynthesisError),
+    ):
+        crash = tools.ToolResult(1, output, 0.1)
+        monkeypatch.setattr(tools, "run", lambda cmd, *a, crash=crash: crash if "write_verilog" in cmd[-1] else real(cmd, *a))
+        with pytest.raises(error):
+            ppa.measure(design, signoff=False)
+
+
+def test_every_tool_run_has_its_own_temporary_folder(tmp_path: Path):
+    shown = tools.run([sys.executable, "-c", "import tempfile; print(tempfile.gettempdir())"], tmp_path)
+    assert Path(shown.output.strip()).resolve() == tmp_path.resolve()

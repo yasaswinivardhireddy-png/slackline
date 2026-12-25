@@ -68,10 +68,12 @@ def available(name: str) -> bool:
 def run(cmd: list[str], cwd: Path, timeout: float = 120.0) -> ToolResult:
     """Runs one tool. A timeout is a result, not an exception, because proofs may legitimately run out of time."""
     started = time.perf_counter()
+    # Parallel runs of Yosys on Windows can choose the same temporary folder for ABC, so every run keeps its files to itself.
+    own_files = dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(cwd.resolve()))
     proc = subprocess.Popen(
         [find(cmd[0]), *cmd[1:]],
         cwd=cwd,
-        env=tool_env(),
+        env=tool_env() | own_files,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         stdin=subprocess.DEVNULL,

@@ -76,6 +76,9 @@ def _measure(design: Design, target_ps: int, signoff: bool, work: Path) -> Ppa:
     ])  # fmt: skip
     result = tools.run(["yosys", "-p", script], work, 180)
     if not result.ok:
+        errors = [line for line in result.output.splitlines() if "ERROR:" in line]
+        if result.timed_out or not errors or "ABC" in errors[-1]:  # A crash says nothing about the design.
+            raise tools.ToolError(f"yosys ended with code {result.code}: {result.output.strip()[-900:]}")
         raise SynthesisError(result.output.strip()[-1200:])
     stat = json.loads((work / "stat.json").read_text(encoding="utf-8"))["design"]
     if not stat.get("num_cells") or "area" not in stat:
