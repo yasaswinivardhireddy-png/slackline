@@ -274,3 +274,41 @@ def test_a_crash_of_the_synthesis_tool_is_not_blamed_on_the_design(monkeypatch: 
 def test_every_tool_run_has_its_own_temporary_folder(tmp_path: Path):
     shown = tools.run([sys.executable, "-c", "import tempfile; print(tempfile.gettempdir())"], tmp_path)
     assert Path(shown.output.strip()).resolve() == tmp_path.resolve()
+
+
+def test_an_answer_without_a_module_says_so():
+    design = load(ROOT / "designs" / "ppa" / "max8")
+    base = ppa.measure(design, signoff=False)
+    idea = ideas.evaluate(design, "We need a tree of comparators, so first", base, base, "delay")
+    assert idea.status == "invalid" and "no complete module" in idea.detail
+
+
+def test_verilog_eval_checks_its_own_reference_first(tmp_path: Path):
+    """The testbench uses a signal before its declaration, as those of the benchmark do."""
+    port = "input a, input b, output y"
+    tb = """module tb;
+  reg a = 0, b = 0; wire y_ref, y_dut; integer i, errors = 0;
+  initial $dumpvars(1, mismatch);
+  wire mismatch = y_ref !== y_dut;
+  RefModule good (.a(a), .b(b), .y(y_ref)); TopModule dut (.a(a), .b(b), .y(y_dut));
+  initial begin
+    for (i = 0; i < 4; i = i + 1) begin {a, b} = i; #5; if (mismatch) errors = errors + 1; end
+    $display("Mismatches: %0d in 4 samples", errors); $finish;
+  end
+endmodule
+"""
+    good, broken = f"module RefModule({port}); assign y = a & b; endmodule\n", "module RefModule(input a); endmodule\n"
+    for name, reference in (("good", good), ("broken", broken)):
+        (tmp_path / f"{name}_prompt.txt").write_text("Write an AND gate.")
+        (tmp_path / f"{name}_ref.sv").write_text(reference)
+        (tmp_path / f"{name}_test.sv").write_text(tb)
+    answers = [f"```verilog\nmodule TopModule({port}); assign y = a {op} b; endmodule\n```" for op in "|&"]
+
+    class Writer(ScriptedModel):
+        def chat(self, messages, tools=None, **options):
+            return Reply(answers.pop(0), completion_tokens=9)
+
+    solved = evals.verilog_task(Writer(), tmp_path, "good", 3, {})
+    assert solved["solvable"] and solved["passed_at"] == 2
+    refused = evals.verilog_task(Writer(), tmp_path, "broken", 3, {})
+    assert not refused["solvable"] and refused["passed_at"] == 0 and refused["completion_tokens"] == 0

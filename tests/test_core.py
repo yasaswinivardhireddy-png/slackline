@@ -269,6 +269,10 @@ def test_bottleneck_report_follows_the_critical_path(store):
     run_id, _ = _run(store, jobs, slow)
     report = flow.bottlenecks(store, run_id)
     assert [j["job"] for j in report["critical_path"]] == ["a", "b", "d"]
+    # The same when the last two jobs finish in one tick of the clock.
+    ended = store.one("SELECT MAX(finished) AS t FROM jobs")["t"]
+    store.run("UPDATE jobs SET finished = ? WHERE name IN ('b', 'd')", (ended,))
+    assert [j["job"] for j in flow.bottlenecks(store, run_id)["critical_path"]] == ["a", "b", "d"]
     assert report["steps"][0]["step"] == "slow" and "longest job is b " in report["advice"]
 
 

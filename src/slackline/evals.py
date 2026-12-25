@@ -131,8 +131,9 @@ def verilog_check(code: str, test: Path, reference: Path) -> tuple[bool, str]:
         for source in (test, reference):
             (work / source.name).write_text(source.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
         build = tools.run(
-            ["iverilog", "-g2012", "-Wall", "-Winfloop", "-Wno-timescale", "-s", "tb", "-o", "s.vvp", "top.sv", test.name,
-             reference.name], work, 60
+            # The testbenches of the benchmark use a signal before its declaration, which new versions of Icarus refuse.
+            ["iverilog", "-g2012", "-gno-strict-declaration", "-Wall", "-Winfloop", "-Wno-timescale", "-s", "tb", "-o", "s.vvp",
+             "top.sv", test.name, reference.name], work, 60
         )  # fmt: skip
         if not build.ok:
             errors = [line for line in build.output.splitlines() if "error" in line or "syntax" in line]
@@ -171,12 +172,19 @@ def _event_table(wave: wv.Wave, time_ps: int, rows: int = 10) -> str:
 
 
 def verilog_task(model: ChatModel, dataset: Path, name: str, rounds: int, options: Json) -> Json:
+    """Lets the model write a module, and repair it with the feedback of the testbench.
+
+    The reference solution runs first. When it does not pass its own testbench, no answer can, and a broken installation
+    shows itself before any model time is spent.
+    """
     started = time.perf_counter()
+    test, reference = dataset / f"{name}_test.sv", dataset / f"{name}_ref.sv"
+    solvable, feedback = verilog_check(reference.read_text(encoding="utf-8").replace("RefModule", "TopModule"), test, reference)
     prompt = (dataset / f"{name}_prompt.txt").read_text(encoding="utf-8")
     messages: list[Json] = [{"role": "system", "content": WRITER}, {"role": "user", "content": prompt.strip()}]
     tokens = [0, 0]
-    passed_at, feedback = 0, ""
-    for attempt in range(1, rounds + 1):
+    passed_at = 0
+    for attempt in range(1, rounds + 1 if solvable else 1):
         try:
             reply = model.chat(messages, **options)
         except ModelError as error:
@@ -185,7 +193,7 @@ def verilog_task(model: ChatModel, dataset: Path, name: str, rounds: int, option
         tokens[0] += reply.prompt_tokens
         tokens[1] += reply.completion_tokens
         code = module_from(reply.text)
-        ok, feedback = verilog_check(code, dataset / f"{name}_test.sv", dataset / f"{name}_ref.sv")
+        ok, feedback = verilog_check(code, test, reference)
         if ok:
             passed_at = attempt
             break
@@ -196,7 +204,7 @@ def verilog_task(model: ChatModel, dataset: Path, name: str, rounds: int, option
             {"role": "user", "content": f"{feedback}\n\nFind the cause and answer with the complete corrected module."},
         ]
     return {
-        "suite": "verilog-eval", "id": name, "model": model.name, "passed_at": passed_at, "rounds": rounds,
+        "suite": "verilog-eval", "id": name, "model": model.name, "passed_at": passed_at, "rounds": rounds, "solvable": solvable,
         "prompt_tokens": tokens[0], "completion_tokens": tokens[1], "seconds": round(time.perf_counter() - started, 1),
         "note": "" if passed_at else feedback[:300],
     }  # fmt: skip
@@ -245,6 +253,7 @@ def summarize(rows: Iterable[Json]) -> Json:
             }
         else:
             rounds = max(r["rounds"] for r in items)
+            entry["reference_fails_its_own_testbench"] = sum(not r["solvable"] for r in items)
             entry["pass_rate_by_round"] = [
                 round(100 * sum(0 < r["passed_at"] <= k for r in items) / n, 1) for k in range(1, rounds + 1)
             ]

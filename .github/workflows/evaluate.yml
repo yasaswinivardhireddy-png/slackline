@@ -10,7 +10,8 @@ on:
       modes: {description: "debug modes", default: "log,trace,agent"}
       effort: {description: "reasoning effort (gpt-oss)", default: low, type: choice, options: [low, medium, high]}
       rounds: {description: "attempts per task (verilog, ppa)", default: "5"}
-      shards: {description: "which of the 12 shards to run", default: "[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]"}
+      of: {description: "number of shards the tasks are split into", default: "12"}
+      shards: {description: "which of the shards to run", default: "[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]"}
       limit: {description: "tasks per machine (empty: all)", default: ""}
 
 permissions:
@@ -56,7 +57,7 @@ jobs:
       - name: Evaluate
         run: >
           python3 -m slackline.cli eval ${{ inputs.suite }} --model "$MODEL" --modes "${{ inputs.modes }}"
-          --rounds ${{ inputs.rounds }} --shard ${{ matrix.shard }}/12 ${{ inputs.limit && format('--limit {0}', inputs.limit) || '' }}
+          --rounds ${{ inputs.rounds }} --shard ${{ matrix.shard }}/${{ inputs.of }} ${{ inputs.limit && format('--limit {0}', inputs.limit) || '' }}
           --out "${{ inputs.suite }}-$MODEL-${{ matrix.shard }}.jsonl"
       - if: always()
         run: grep -E 'print_timing.*(prompt eval|  eval)|tg =' server.log | tail -5; tail -3 server.log

@@ -113,12 +113,16 @@ def bottlenecks(store: Store, run_id: str) -> dict[str, Any]:
         s["cached"] += r["cached"]
         s["work"] += r["finished"] - r["started"]
         s["wait"] += max(0.0, r["started"] - (r["ready"] or r["created"]))
+
+    def end(row: Row) -> tuple[float, float]:
+        return row["finished"], row["started"]  # Short jobs can finish in the same tick of the clock; the later start decides.
+
     chain: list[Row] = []
-    current: Row | None = max(rows.values(), key=lambda r: r["finished"])
+    current: Row | None = max(rows.values(), key=end)
     while current:  # The dependency that finished last is what the job was waiting for.
         chain.append(current)
         before = [rows[n] for n in needs[current["id"]] if n in rows]
-        current = max(before, key=lambda r: r["finished"]) if before else None
+        current = max(before, key=end) if before else None
     chain.reverse()
     start = min(r["created"] for r in rows.values())
     total = max(r["finished"] for r in rows.values()) - start

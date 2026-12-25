@@ -93,6 +93,8 @@ def evaluate(design: Design, rtl: str, best: Ppa, base: Ppa, goal: str, text: st
     def result(status: str, ppa: Ppa | None = None, detail: str = "") -> Idea:
         return Idea(text, status, ppa, detail, rtl, time.perf_counter() - started)
 
+    if not re.search(rf"\bmodule\s+{design.name}\b.*\bendmodule\b", rtl, re.S):
+        return result("invalid", detail=f"The answer has no complete module {design.name}.")
     try:
         try:
             ports = candidate.ports
@@ -151,8 +153,8 @@ def explore(model: ChatModel, design: Design, goal: str, rounds: int = 5, option
             continue
         tokens[0] += reply.prompt_tokens
         tokens[1] += reply.completion_tokens
-        stated = re.search(r"Idea:\W*(.+)", reply.text)  # Sometimes the text starts on the next line.
-        text = stated.group(1).strip()[:300] if stated else ""
+        stated = re.findall(r"Idea:[\s*_]*([^\n`]+)", reply.text)  # Sometimes the text starts on the next line.
+        text = stated[-1].strip()[:300] if stated else ""
         idea = evaluate(design, module_from(reply.text), study.best, base, goal, text)
         study.ideas.append(idea)
         if idea.status == "improved" and idea.ppa:
