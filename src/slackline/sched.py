@@ -3,6 +3,7 @@
 Guarantees:
 - A job runs when everything it needs has passed.
 - A worker holds a lease and renews it. When the worker dies, the lease runs out and another worker takes the job over.
+- All times come from the database, so workers do not have to agree on the time.
 - Every completion carries the attempt number. A worker that lost its lease cannot overwrite the result of its successor.
 - Results are stored under a hash of all inputs and tool versions, so unchanged work is never repeated.
 """
@@ -57,7 +58,7 @@ class Scheduler:
             if missing := set(job.needs) - names:
                 raise ValueError(f"{job.name} needs unknown jobs: {', '.join(sorted(missing))}")
         _check_acyclic(jobs)
-        created = now()
+        created = self.store.time()
         with self.store.transaction():
             self.store.run("INSERT INTO runs (id, name, revision, created) VALUES (?, ?, ?, ?)", (run_id, name, revision, created))
             for i, job in enumerate(jobs):
@@ -77,19 +78,20 @@ class Scheduler:
         """Takes the next ready job. Concurrent workers never get the same one and never wait for each other."""
         with self.store.transaction():
             rows = self.store.rows(
-                "UPDATE jobs SET state = 'running', worker = ?, attempt = attempt + 1, started = ?, lease_until = ? WHERE id = ("
+                f"UPDATE jobs SET state = 'running', worker = ?, attempt = attempt + 1, started = {self.store.clock},"
+                f" lease_until = {self.store.clock} + ? WHERE id = ("
                 "SELECT id FROM jobs WHERE state = 'ready' ORDER BY priority DESC, created, id LIMIT 1"
                 + self.store.lock(" FOR UPDATE SKIP LOCKED")
                 + ") RETURNING *",
-                (worker, now(), now() + self.lease_seconds),
+                (worker, self.lease_seconds),
             )
         return rows[0] if rows else None
 
     def renew(self, job: Row) -> bool:
         """Extends the lease. False means that the job now belongs to somebody else."""
         changed = self.store.run(
-            "UPDATE jobs SET lease_until = ? WHERE id = ? AND attempt = ? AND state = 'running'",
-            (now() + self.lease_seconds, job["id"], job["attempt"]),
+            f"UPDATE jobs SET lease_until = {self.store.clock} + ? WHERE id = ? AND attempt = ? AND state = 'running'",
+            (self.lease_seconds, job["id"], job["attempt"]),
         )
         return changed == 1
 
@@ -103,17 +105,17 @@ class Scheduler:
             # Completions of one run take turns. Otherwise two last dependencies could each miss the other's commit.
             self.store.rows("SELECT id FROM runs WHERE id = ?" + self.store.lock(" FOR UPDATE"), (job["run_id"],))
             changed = self.store.run(
-                "UPDATE jobs SET state = ?, passed = ?, result = ?, finished = ?, cached = ?, lease_until = NULL"
+                f"UPDATE jobs SET state = ?, passed = ?, result = ?, finished = {self.store.clock}, cached = ?, lease_until = NULL"
                 " WHERE id = ? AND attempt = ? AND state = 'running'",
-                ("done" if passed else "failed", int(passed), text, now(), int(cached), job["id"], job["attempt"]),
+                ("done" if passed else "failed", int(passed), text, int(cached), job["id"], job["attempt"]),
             )
             if not changed:
                 return False
             if not cached:
                 self.store.run(
-                    "INSERT INTO results (cache_key, step, passed, result, seconds, created) VALUES (?, ?, ?, ?, ?, ?)"
+                    f"INSERT INTO results (cache_key, step, passed, result, seconds, created) VALUES (?, ?, ?, ?, ?, {self.store.clock})"
                     " ON CONFLICT (cache_key) DO NOTHING",
-                    (job["cache_key"], job["step"], int(passed), text, seconds, now()),
+                    (job["cache_key"], job["step"], int(passed), text, seconds),
                 )
             self._release(job["id"], passed)
         return True
@@ -121,19 +123,19 @@ class Scheduler:
     def _release(self, job_id: str, passed: bool) -> None:
         if passed:
             self.store.run(
-                "UPDATE jobs SET state = 'ready', ready = ? WHERE state = 'waiting'"
+                f"UPDATE jobs SET state = 'ready', ready = {self.store.clock} WHERE state = 'waiting'"
                 " AND id IN (SELECT job_id FROM job_needs WHERE needs = ?) AND NOT EXISTS ("
                 "SELECT 1 FROM job_needs n JOIN jobs d ON d.id = n.needs WHERE n.job_id = jobs.id AND d.state <> 'done')",
-                (now(), job_id),
+                (job_id,),
             )
             return
         blocked = [job_id]
         while blocked:  # Everything downstream of a failure can never run.
             current = blocked.pop()
             for row in self.store.rows(
-                "UPDATE jobs SET state = 'skipped', finished = ? WHERE state = 'waiting'"
+                f"UPDATE jobs SET state = 'skipped', finished = {self.store.clock} WHERE state = 'waiting'"
                 " AND id IN (SELECT job_id FROM job_needs WHERE needs = ?) RETURNING id",
-                (now(), current),
+                (current,),
             ):
                 blocked.append(row["id"])
 
@@ -149,7 +151,7 @@ class Scheduler:
 
     def reap(self) -> int:
         """Returns jobs of dead workers to the queue."""
-        expired = self.store.rows("SELECT * FROM jobs WHERE state = 'running' AND lease_until < ?", (now(),))
+        expired = self.store.rows(f"SELECT * FROM jobs WHERE state = 'running' AND lease_until < {self.store.clock}")
         for job in expired:
             self.fail_attempt(job, "the worker disappeared")
         return len(expired)

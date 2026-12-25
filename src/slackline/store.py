@@ -113,6 +113,19 @@ class Store:
     def _sql(self, sql: str) -> str:
         return sql.replace("%", "%%").replace("?", "%s") if self.postgres else sql
 
+    @property
+    def clock(self) -> str:
+        """SQL for the current time of the database. Workers on several machines need one clock, or leases and the order of
+        events would depend on how well their own clocks agree."""
+        if self.postgres:
+            return "EXTRACT(EPOCH FROM clock_timestamp())::double precision"
+        return "((julianday('now') - 2440587.5) * 86400.0)"
+
+    def time(self) -> float:
+        row = self.one(f"SELECT {self.clock} AS t")
+        assert row is not None
+        return float(row["t"])
+
     def lock(self, clause: str) -> str:
         """Row locks for PostgreSQL. SQLite has a single writer, so BEGIN IMMEDIATE already excludes the others."""
         return clause if self.postgres else ""

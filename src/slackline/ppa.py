@@ -78,6 +78,8 @@ def _measure(design: Design, target_ps: int, signoff: bool, work: Path) -> Ppa:
     if not result.ok:
         raise SynthesisError(result.output.strip()[-1200:])
     stat = json.loads((work / "stat.json").read_text(encoding="utf-8"))["design"]
+    if not stat.get("num_cells") or "area" not in stat:
+        raise SynthesisError("nothing is left after synthesis; the outputs are constant or undriven")
     delays = [float(d) for d in re.findall(r"Delay\s*=\s*([\d.]+)\s*ps", result.output)]
     delay = delays[-1] if delays else 0.0
     quick = Ppa(round(float(stat["area"]), 2), int(stat["num_cells"]), round(delay, 1))
