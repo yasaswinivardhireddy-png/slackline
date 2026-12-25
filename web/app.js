@@ -27,11 +27,11 @@ const diff = (text) => `<pre class="diff" tabindex="0" aria-label="Patch">${text
 
 // --- Overview ---
 
-async function overview() {
+async function overview(render) {
   const [runs, evaluations] = await Promise.all([api("runs"), api("evaluations")]);
   const last = runs.find((r) => !r.open);
   const debug = Object.values(evaluations.debug?.debug ?? {})[0]?.agent;
-  view.innerHTML = `<h1>Overview</h1><p class="lead">Regressions, silicon cost and debug agents for all blocks.</p><div class="grid">
+  render(`<h1>Overview</h1><p class="lead">Regressions, silicon cost and debug agents for all blocks.</p><div class="grid">
     ${kpi(last ? `${((100 * last.passed) / last.jobs).toFixed(0)}%` : "–", "jobs passed in the last run", last?.failed ? "no" : "ok")}
     ${kpi(last ? seconds(last.seconds) : "–", `for ${last?.jobs ?? 0} jobs, ${last?.cached ?? 0} from the cache`)}
     ${kpi(debug ? `${debug.fixed}/${debug.tasks}` : "–", "benchmark bugs repaired by the agent", "ok")}
@@ -40,7 +40,7 @@ async function overview() {
     ${card("w4", "Start a regression", `<form id="start"><label>Seeds for each block<input name="seeds" type="number" min="1" max="200" value="5" required></label><button>Start</button></form><p id="started" role="status" class="dim">A worker has to be running.</p>`)}
     ${card("", "Recent runs", `<div class="scroll"><table><thead><tr><th>Run</th><th>Started</th><th>Revision</th><th class=n>Jobs</th><th class=n>Passed</th><th class=n>Failed</th><th class=n>Cached</th><th class=n>Time</th></tr></thead><tbody>
       ${runs.slice(0, 12).map((r) => `<tr><td><a href="#flow/${r.id}">${r.id}</a></td><td>${when(r.created)}</td><td>${escape(r.revision || "–")}</td><td class=n>${r.jobs}</td><td class=n>${r.passed}</td><td class="n ${r.failed ? "no" : ""}">${r.failed}</td><td class=n>${r.cached}</td><td class=n>${r.open ? `${r.open} open` : seconds(r.seconds)}</td></tr>`).join("")}</tbody></table></div>`)}
-  </div>`;
+  </div>`);
   document.getElementById("start").onsubmit = async (event) => {
     event.preventDefault();
     const status = document.getElementById("started");
@@ -53,18 +53,18 @@ async function overview() {
 
 // --- Debug ---
 
-async function debug(selected) {
+async function debug(render, selected) {
   const designs = (await api("designs")).filter((d) => d.bugs.length);
   const bug = selected || designs[0].bugs[0];
   const failure = await api(`bugs/${bug}`);
-  view.innerHTML = `<h1>Debug</h1><p class="lead">A failing simulation, the waveform around the first mismatch and the statements that drive the wrong signal.</p>
+  render(`<h1>Debug</h1><p class="lead">A failing simulation, the waveform around the first mismatch and the statements that drive the wrong signal.</p>
     <div class="bar"><label>Failure<select id="bug">${designs.map((d) => `<optgroup label="${d.name}">${d.bugs.map((b) => `<option${b === bug ? " selected" : ""}>${b}</option>`).join("")}</optgroup>`).join("")}</select></label>
     <button id="agent">Start the agent</button></div>
     <div class="grid">
       ${card("", failure.waves ? `Cycle ${failure.cycle}: ${escape(failure.signals.join(", "))} differs from the reference model` : escape(failure.status), failure.waves ? waveform(failure) : `<pre>${escape(failure.log)}</pre>`)}
       ${card("w6", "RTL, with the drivers of the wrong signal marked", code(failure.rtl, failure.lines))}
       ${card("w6", "Agent", `<div id="session" aria-live="polite"><p class="dim">The agent reads this page's evidence, asks for more signals when it needs them, and proposes a patch. A patch counts only after lint, simulation and proof.</p></div>`)}
-    </div>`;
+    </div>`);
   document.getElementById("bug").onchange = (event) => { location.hash = `debug/${event.target.value}`; };
   document.getElementById("agent").onclick = async (event) => {
     event.target.disabled = true;
@@ -90,69 +90,77 @@ async function follow(session, button) {
 
 // --- PPA ---
 
-async function ppa(selected) {
+async function ppa(render, selected) {
   const [history, evaluations] = await Promise.all([api("ppa"), api("evaluations")]);
   const names = Object.keys(history).sort();
   const current = history[selected] ? selected : names[0];
   const latest = names.map((n) => ({ name: n, ...history[n].at(-1) }));
   const studies = evaluations.ppa?.studies ?? [];
-  view.innerHTML = `<h1>Power, performance and area</h1><p class="lead">Every regression measures every block on the ASAP7 7 nm library, and an idea is accepted only with a proof that the block still does the same.</p><div class="grid">
+  render(`<h1>Power, performance and area</h1><p class="lead">Every regression measures every block on the ASAP7 7 nm library, and an idea is accepted only with a proof that the block still does the same.</p><div class="grid">
     ${names.length ? card("w6", "Area and critical path of all blocks", scatter(latest.map((p) => ({ x: p.area_um2, y: p.delay_ps, label: p.name })), { x: "area (µm²)", y: "critical path (ps)" })) : card("w6", "Area and critical path", "<p class=dim>No measurements yet. Start a regression.</p>")}
     ${names.length ? card("w6", "Trend", `<label>Block<select id="block">${names.map((n) => `<option${n === current ? " selected" : ""}>${n}</option>`).join("")}</select></label>${lines([{ name: "area", points: history[current].map((p, i) => ({ x: i, y: p.area_um2, label: `${when(p.created)}: ${p.area_um2} µm², ${p.delay_ps} ps` })) }], { unit: "µm²" })}`) : ""}
     ${studies.length ? card("", "Ideas that an agent found and proved", `<div class="scroll"><table><thead><tr><th>Block</th><th>Goal</th><th class=n>Area</th><th class=n>Delay</th><th class=n>Power</th><th>Best idea</th></tr></thead><tbody>${studies.map((s) => `<tr><td>${s.design}</td><td>${s.goal}</td>${["area", "delay", "power"].map((k) => `<td class="n ${s[`${k}_change`] < 0 ? "ok" : ""}">${s[`${k}_change`] == null ? "–" : `${s[`${k}_change`] > 0 ? "+" : ""}${s[`${k}_change`]}%`}</td>`).join("")}<td>${escape((s.idea ?? "").replace(/^Idea:\s*/, ""))}</td></tr>`).join("")}</tbody></table></div>`) : ""}
-  </div>`;
+  </div>`);
   document.getElementById("block")?.addEventListener("change", (event) => { location.hash = `ppa/${event.target.value}`; });
 }
 
 // --- Flow ---
 
-async function flow(selected) {
+async function flow(render, selected) {
   const runs = await api("runs");
   const id = selected || runs[0]?.id;
-  if (!id) { view.innerHTML = "<h1>Flow</h1><p class=lead>No runs yet. Start one from the overview.</p>"; return; }
+  if (!id) return render("<h1>Flow</h1><p class=lead>No runs yet. Start one from the overview.</p>");
   const run = await api(`runs/${id}`);
   const b = run.bottlenecks;
-  view.innerHTML = `<h1>Flow</h1><p class="lead">Where the time of a regression goes. ${escape(b.advice)}</p>
+  render(`<h1>Flow</h1><p class="lead">Where the time of a regression goes. ${escape(b.advice)}</p>
     <div class="bar"><label>Run<select id="run">${runs.map((r) => `<option value="${r.id}"${r.id === id ? " selected" : ""}>${when(r.created)} · ${r.jobs} jobs</option>`).join("")}</select></label></div><div class="grid">
     ${kpi(seconds(run.seconds), "wall-clock time")}${kpi(run.jobs, "jobs")}${kpi(run.jobs ? `${Math.round((100 * run.cached) / run.jobs)}%` : "–", "answered from the cache")}${kpi(run.states.failed ?? 0, "failed jobs", run.states.failed ? "no" : "ok")}
     ${card("w6", "Work and waiting by step", b.steps.length ? bars(b.steps.map((s) => ({ name: `${s.step} (${s.jobs})`, parts: [{ name: "work", value: s.work }, { name: "waiting for a worker", value: s.wait }] })), { unit: "s" }) : "")}
     ${card("w6", "Critical path", b.critical_path.length ? gantt(b.critical_path) : "")}
     ${run.failures.length ? card("", "Failures", `<div class="scroll"><table><thead><tr><th>Job</th><th>First message</th></tr></thead><tbody>${run.failures.map((f) => `<tr><td>${f.job}</td><td>${escape((f.result.log ?? f.result.detail ?? f.result.error ?? JSON.stringify(f.result)).split("\n")[0])}</td></tr>`).join("")}</tbody></table></div>`) : ""}
-  </div>`;
+  </div>`);
   document.getElementById("run").onchange = (event) => { location.hash = `flow/${event.target.value}`; };
   if (run.states.running || run.states.ready || run.states.waiting) timer = setTimeout(route, 2000);
 }
 
 // --- Models ---
 
-async function models() {
+async function models(render) {
   const e = await api("evaluations");
   const labels = { log: "One answer, simulator log only", trace: "One answer, waveform and driver trace", agent: "Agent: trace, tools and verification loop" };
   const debugRows = Object.entries(e.debug?.debug ?? {});
   const verilog = Object.entries(e.verilog?.["verilog-eval"] ?? {});
   const small = ["small_base", "small_sft", "small_dpo"].filter((k) => e[k]);
   const names = { small_base: "Before training", small_sft: "After SFT", small_dpo: "After SFT and DPO" };
-  view.innerHTML = `<h1>Models</h1><p class="lead">The design tools are the judge. A fix counts when it is equivalent to the original block, and a module counts when it passes the benchmark's own testbench.</p><div class="grid">
+  render(`<h1>Models</h1><p class="lead">The design tools are the judge. A fix counts when it is equivalent to the original block, and a module counts when it passes the benchmark's own testbench.</p><div class="grid">
     ${debugRows.map(([model, modes]) => card("w6", `RTL debug: ${escape(model)}`, bars(["log", "trace", "agent"].filter((m) => modes[m]).map((m) => ({ name: labels[m], parts: [{ name: "repaired", value: modes[m].fix_rate }] })), { unit: "%", max: 100 }))).join("")}
     ${verilog.map(([model, { agent }]) => card("w6", `VerilogEval, specification to RTL: ${escape(model)}`, bars(agent.pass_rate_by_round.map((v, i) => ({ name: i ? `After round ${i + 1}` : "First answer", parts: [{ name: "passed", value: v }] })), { unit: "%", max: 100 }))).join("")}
     ${small.length ? card("w6", "Post-training of a 0.5B model on held-out blocks", bars(small.map((k) => ({ name: names[k], parts: [{ name: "fixed by one of 8 answers", value: e[k].within_8 }] })), { unit: "%", max: 100 })) : ""}
-  </div>`;
+  </div>`);
 }
 
 // --- Router ---
 
 const pages = { overview, debug, ppa, flow, models };
+const STALE = Symbol("stale");
+let generation = 0;
 
 async function route() {
   clearTimeout(timer);
+  const mine = ++generation;
+  // A page that finishes loading after the user has moved on must not replace the new page.
+  const render = (html) => {
+    if (mine !== generation) throw STALE;
+    view.innerHTML = html;
+  };
   const [page, argument] = location.hash.slice(1).split("/");
   const name = pages[page] ? page : "overview";
   for (const link of document.querySelectorAll("nav a")) {
     link.getAttribute("href") === `#${name}` ? link.setAttribute("aria-current", "page") : link.removeAttribute("aria-current");
   }
   document.title = `${name[0].toUpperCase()}${name.slice(1)} · Slackline`;
-  try { await pages[name](argument && decodeURIComponent(argument)); } catch (error) {
-    view.innerHTML = `<h1>Something went wrong</h1><p class="lead">${escape(error.message)}</p>`;
+  try { await pages[name](render, argument && decodeURIComponent(argument)); } catch (error) {
+    if (error !== STALE && mine === generation) view.innerHTML = `<h1>Something went wrong</h1><p class="lead">${escape(error.message)}</p>`;
   }
 }
 

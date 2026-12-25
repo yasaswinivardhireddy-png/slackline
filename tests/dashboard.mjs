@@ -37,8 +37,13 @@ for (const colorScheme of ["dark", "light"]) {
     await page.goto(`${base}/#debug/sync_fifo-h2`);
     await page.waitForSelector("#bug");
     await page.selectOption("#bug", "rv_alu-h2");
-    await page.waitForFunction(() => document.querySelector("h2")?.textContent.includes("y"));
+    await page.waitForFunction(() => document.querySelector("pre")?.textContent.includes("module rv_alu"));
+    // Leaving a page before it has loaded: its late answer must not replace the new page.
+    await page.goto(`${base}/#debug/uart_tx-h1`);
     await page.goto(`${base}/#overview`);
+    await page.waitForSelector("#start");
+    await page.waitForTimeout(3000);
+    assert.equal(await page.locator("h1").textContent(), "Overview");
     await page.getByLabel("Seeds for each block").fill("1");
     await page.keyboard.press("Enter");
     await page.waitForSelector("#started a");
