@@ -34,13 +34,7 @@ that runs on the CPU of the runner. A fix counts only when it is equivalent to t
 
 {{DEBUG_TABLE}}
 
-### Specification to RTL
-
-[VerilogEval](https://github.com/NVlabs/verilog-eval) is NVIDIA's benchmark with 156 problems. The model gets the testbench
-result and the waveform up to the first mismatch after each failed attempt. As in other published agent results, the
-benchmark's own testbench gives this feedback.
-
-{{VERILOG_TABLE}}
+{{DEBUG_TEXT}}
 
 ### PPA ideas
 
@@ -53,7 +47,6 @@ benchmark's own testbench gives this feedback.
 ### Scheduler
 
 {{SCHED_TEXT}}
-
 ## Try it
 
 ```console
@@ -92,9 +85,10 @@ flowchart LR
 netlist from the first wrong output, through up to two registers and through memories. It returns the signals that can explain
 the value, with their waveforms, and only the statements that drive them.
 
-**The model never decides that a bug is fixed.** [`agent.py`](src/slackline/agent.py) limits an edit to 12 lines and keeps it
-out of the module header. It must compile, pass every seed of a constrained-random simulation against the reference model, and
-keep the assertions proven. The agent cannot read the reference model or its internal signals.
+**The model never decides that a bug is fixed.** In [`agent.py`](src/slackline/agent.py) an edit quotes the lines
+it replaces, changes at most 12 of them and stays out of the module header. It must compile, pass a constrained-random
+simulation against the reference model, pass eight fresh seeds that the agent has not seen, and keep the assertions proven. The
+agent cannot read the reference model or its internal signals.
 
 **A cheap proof comes first.** [`formal.py`](src/slackline/formal.py) matches the registers of both versions by name and proves
 all pairs together by induction, which takes well under a second for a local edit. Only what stays open goes to property
@@ -113,8 +107,7 @@ jobs that depend on it.
 BM25 and embeddings (pgvector), merged by rank. A verified fix is added to the index.
 
 **The tools are the teacher.** [`training/`](training) injects bugs into 34 small blocks, keeps those that fail in simulation,
-and trains a 0.5B model on the original lines with LoRA. A second step builds preference pairs from the model's own wrong
-answers. No benchmark block is used for training.
+and trains a 0.5B model on the original lines with LoRA. No benchmark block is used for training.
 
 | Folder | Content |
 |---|---|
@@ -133,6 +126,8 @@ answers. No benchmark block is used for training.
 - PPA is measured after synthesis, without placement and routing, on a predictive library. Compare the changes, not the
   absolute values.
 - Commercial simulators and debuggers are not supported. The flow was built with their open equivalents.
+- The harness also runs NVIDIA's [VerilogEval](https://github.com/NVlabs/verilog-eval) (`slackline eval verilog`). There is no
+  complete run yet, so there are no numbers here.
 
 ## Licence
 

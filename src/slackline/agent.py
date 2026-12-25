@@ -20,6 +20,7 @@ from .rtl import Design, ElaborationError
 from .sim import SimResult, regress
 
 MAX_CHANGED_LINES = 12
+FRESH_SEEDS = range(1001, 1009)
 
 SYSTEM = """You debug RTL for a chip design team. A simulation of one block disagrees with its reference model.
 Find the root cause and repair the block with the smallest edit that makes it follow its specification.
@@ -191,6 +192,10 @@ def verify(design: Design, reference: str, seeds: range, cycles: int = 2000) -> 
         return Verdict(False, "lint", message=result.log[-600:])
     if not result.passed:
         return Verdict(False, "simulation", result)
+    # The seeds above are quick feedback for the agent. A patch that satisfies them has to hold for fresh stimulus as well.
+    confirmed = regress(design, reference, FRESH_SEEDS, 2 * cycles)
+    if not confirmed.passed:
+        return Verdict(False, "simulation", confirmed)
     proof = formal.check_properties(design)
     if proof and not proof.holds:
         return Verdict(False, "formal", result, f"assertion violated or not proven: {proof.detail}")

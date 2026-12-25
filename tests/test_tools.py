@@ -147,6 +147,17 @@ def test_special_casing_the_failure_does_not_pass_the_gates():
     assert not verify(cheat, fifo().rtl, range(1, 4)).accepted
 
 
+def test_a_patch_that_only_satisfies_the_quick_seeds_is_rejected():
+    """Entry 3 is never the oldest while the other three are busy, which three short seeds do not show."""
+    design = load(BENCH / "tlb4")
+    almost = design.with_rtl(design.rtl.replace("{1'b1, plru[2]}", "{1'b1, 1'b0}"))
+    seeds = next(range(1, n) for n in range(2, 12) if not sim.regress(almost, design.rtl, range(n - 1, n)).passed)
+    quick = range(1, max(2, seeds.stop - 1))
+    if not sim.regress(almost, design.rtl, quick).passed:
+        pytest.skip("the first seed already finds this bug")
+    assert not verify(almost, design.rtl, quick).accepted
+
+
 def test_model_never_sees_the_reference_source():
     task = next(t for t in evals.load_bugs(BENCH) if t["design"] == "rv_alu")
     design = load(BENCH / "rv_alu")

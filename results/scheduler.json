@@ -1,0 +1,28 @@
+{
+ "jobs": 2000,
+ "workers": 6,
+ "killed_workers": 40,
+ "taken_over": 56,
+ "lost_or_wrong": 0,
+ "started_too_early": 0,
+ "seconds": 15.5,
+ "jobs_per_second": 129.0,
+ "database": "postgresql",
+ "regression": {
+  "cold": {
+   "jobs": 632,
+   "cached": 0,
+   "seconds": 39.86
+  },
+  "warm": {
+   "jobs": 632,
+   "cached": 632,
+   "seconds": 1.85
+  },
+  "changed": {
+   "jobs": 632,
+   "cached": 579,
+   "seconds": 3.8
+  }
+ }
+}
