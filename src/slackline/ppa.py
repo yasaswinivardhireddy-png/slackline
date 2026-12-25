@@ -101,12 +101,13 @@ def gate_level_activity(design: Design, work: Path, cycles: int = 1000) -> bool:
 def _signoff(design: Design, quick: Ppa, work: Path) -> Ppa:
     if not gate_level_activity(design, work):
         raise SynthesisError("the netlist does not match the RTL in simulation")
-    period = 10.0  # Nanoseconds, the clock of the testbench.
+    period = 10_000  # Picoseconds, the clock of the testbench.
     clock = design.clock or "vclk"
     lines = [
         f"read_liberty {liberty().as_posix()}",
         "read_verilog netlist.v",
         f"link_design {design.name}",
+        "set_cmd_units -time ps -capacitance fF",  # The default units depend on the library.
         f"create_clock -name {clock} -period {period}" + (f" [get_ports {clock}]" if design.clock else ""),
         f"set_input_delay 0 -clock {clock} [all_inputs -no_clocks]",
         f"set_output_delay 0 -clock {clock} [all_outputs]",
@@ -123,6 +124,6 @@ def _signoff(design: Design, quick: Ppa, work: Path) -> Ppa:
     power = re.search(r"^Total\s+\S+\s+\S+\s+\S+\s+(\S+)", result.output, re.M)
     if not slack or not power:
         raise tools.ToolError("OpenSTA gave no result: " + result.output[-900:])
-    delay = period * 1000 - float(slack.group(1)) * 1000
+    delay = period - float(slack.group(1))
     fmax = round(1e6 / delay, 1) if delay > 0 else None
     return Ppa(quick.area_um2, quick.cells, round(delay, 1), round(float(power.group(1)) * 1e6, 3), fmax, "signoff")

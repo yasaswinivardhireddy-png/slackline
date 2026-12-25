@@ -122,8 +122,9 @@ jobs:
           for n in 1 2; do docker run --rm -v "$PWD/out:/out" slackline slackline ppa --out /out/ppa$n.json; done
           cmp out/ppa1.json out/ppa2.json
           if [ -f results/ppa_golden.json ]; then docker run --rm slackline slackline ppa --golden results/ppa_golden.json --tolerance 0.5; fi
+          if [ -f results/ppa_ideas.jsonl ]; then docker run --rm -v "$PWD/out:/out" slackline slackline signoff results/ppa_ideas.jsonl --out /out/ideas.json; fi
       - uses: actions/upload-artifact@v7
-        with: {name: ppa, path: out/ppa1.json}
+        with: {name: ppa, path: out}
       - name: Compose installation answers, with a regression done by its workers
         run: |
           docker compose up -d --no-build

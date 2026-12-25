@@ -69,8 +69,11 @@ def cmd_ppa(args: argparse.Namespace) -> int:
     measured = {d.name: ppa.measure(d, signoff=False if args.quick else None).as_dict() for d in chosen}
     if args.out:
         Path(args.out).write_text(json.dumps(measured, indent=1) + "\n", encoding="utf-8", newline="\n")
+    if any(m["level"] == "signoff" and not 10 < m["delay_ps"] < 5000 for m in measured.values()):
+        raise SystemExit("implausible delay for a small 7 nm block; check the units")
     worse = []
-    golden = json.loads(Path(args.golden).read_text(encoding="utf-8")) if args.golden else {}
+    # A project without accepted values passes; its first measurement becomes the golden file.
+    golden = json.loads(Path(args.golden).read_text(encoding="utf-8")) if args.golden and Path(args.golden).exists() else {}
     for name, values in measured.items():
         line = f"{name:12s} " + "  ".join(f"{k} {v}" for k, v in values.items() if k != "level")
         for metric in ("area_um2", "delay_ps", "power_uw"):
