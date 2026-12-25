@@ -1,0 +1,166 @@
+{
+ "library": "ASAP7 7 nm, typical corner",
+ "studies": [
+  {
+   "design": "max8",
+   "goal": "area",
+   "model": "gpt-oss-20b",
+   "ideas": 1,
+   "accepted": 1,
+   "proof": "proven",
+   "base": {
+    "area_um2": 22.66,
+    "cells": 268,
+    "delay_ps": 1087.2,
+    "power_uw": 4.925,
+    "fmax_mhz": 919.8,
+    "level": "signoff"
+   },
+   "best": {
+    "area_um2": 14.73,
+    "cells": 188,
+    "delay_ps": 789.4,
+    "power_uw": 3.641,
+    "fmax_mhz": 1266.8,
+    "level": "signoff"
+   },
+   "area_change": -35.0,
+   "delay_change": -27.4,
+   "power_change": -26.1,
+   "idea": "",
+   "rtl": "module max8 (\n  input  logic [63:0] values,\n  output logic [7:0]  max_value,\n  output logic [2:0]  max_index\n);\n  // Extract each bit of all 8 values into 8?bit vectors\n  logic [7:0] bit7, bit6, bit5, bit4, bit3, bit2, bit1, bit0;\n  assign bit7 = {values[63], values[55], values[47], values[39],\n                 values[31], values[23], values[15], values[7]};\n  assign bit6 = {values[62], values[54], values[46], values[38],\n                 values[30], values[22], values[14], values[6]};\n  assign bit5 = {values[61], values[53], values[45], values[37],\n                 values[29], values[21], values[13], values[5]};\n  assign bit4 = {values[60], values[52], values[44], values[36],\n                 values[28], values[20], values[12], values[4]};\n  assign bit3 = {values[59], values[51], values[43], values[35],\n                 values[27], values[19], values[11], values[3]};\n  assign bit2 = {values[58], values[50], values[42], values[34],\n                 values[26], values[18], values[10], values[2]};\n  assign bit1 = {values[57], values[49], values[41], values[33],\n                 values[25], values[17], values[9],  values[1]};\n  assign bit0 = {values[56], values[48], values[40], values[32],\n                 values[24], values[16], values[8],  values[0]};\n\n  // Iteratively keep only candidates that match the current best bits\n  logic [7:0] m7, m6, m5, m4, m3, m2, m1, m0, cand_mask;\n  assign m7 = 8'b11111111;\n  assign m6 = (| (m7 & bit7)) ? (m7 & bit7) : m7;\n  assign m5 = (| (m6 & bit6)) ? (m6 & bit6) : m6;\n  assign m4 = (| (m5 & bit5)) ? (m5 & bit5) : m5;\n  assign m3 = (| (m4 & bit4)) ? (m4 & bit4) : m4;\n  assign m2 = (| (m3 & bit3)) ? (m3 & bit3) : m3;\n  assign m1 = (| (m2 & bit2)) ? (m2 & bit2) : m2;\n  assign m0 = (| (m1 & bit1)) ? (m1 & bit1) : m1;\n  assign cand_mask = (| (m0 & bit0)) ? (m0 & bit0) : m0;\n\n  // Priority encoder for the index of the first maximum\n  always_comb begin\n    if (cand_mask[0]) max_index = 3'd0;\n    else if (cand_mask[1]) max_index = 3'd1;\n    else if (cand_mask[2]) max_index = 3'd2;\n    else if (cand_mask[3]) max_index = 3'd3;\n    else if (cand_mask[4]) max_index = 3'd4;\n    else if (cand_mask[5]) max_index = 3'd5;\n    else if (cand_mask[6]) max_index = 3'd6;\n    else max_index = 3'd7;\n  end\n\n  // Select the maximum value\n  always_comb begin\n    if (cand_mask[0]) max_value = values[7:0];\n    else if (cand_mask[1]) max_value = values[15:8];\n    else if (cand_mask[2]) max_value = values[23:16];\n    else if (cand_mask[3]) max_value = values[31:24];\n    else if (cand_mask[4]) max_value = values[39:32];\n    else if (cand_mask[5]) max_value = values[47:40];\n    else if (cand_mask[6]) max_value = values[55:48];\n    else max_value = values[63:56];\n  end\nendmodule\n"
+  },
+  {
+   "design": "requant8",
+   "goal": "area",
+   "model": "gpt-oss-20b",
+   "ideas": 1,
+   "accepted": 1,
+   "proof": "proven",
+   "base": {
+    "area_um2": 26.84,
+    "cells": 342,
+    "delay_ps": 708.9,
+    "power_uw": 5.962,
+    "fmax_mhz": 1410.6,
+    "level": "signoff"
+   },
+   "best": {
+    "area_um2": 26.52,
+    "cells": 321,
+    "delay_ps": 578.8,
+    "power_uw": 5.902,
+    "fmax_mhz": 1727.7,
+    "level": "signoff"
+   },
+   "area_change": -1.2,
+   "delay_change": -18.4,
+   "power_change": -1.0,
+   "idea": "Use a single adder, a parallel-prefix comparator that checks the saturation bounds in the biased domain, and a 4-stage barrel shifter that directly extracts the 8-bit result, eliminating the intermediate signed right-shift and the two-stage comparison.",
+   "rtl": "module requant8 (\n  input  logic signed [23:0] acc,\n  input  logic        [3:0]  shift,\n  output logic signed [7:0]  q\n);\n  // Bias generation (same as original)\n  logic signed [24:0] bias, biased;\n  assign bias   = (shift == 4'd0) ? 25'sd0 : (25'sd1 <<< (shift - 4'd1));\n  assign biased = {acc[23], acc} + bias;          // 25?bit signed adder\n\n  // Saturation bounds in the biased domain\n  logic signed [24:0] pos_limit, neg_limit;\n  assign pos_limit = 25'sd127 <<< shift;          // 127 << shift\n  assign neg_limit = -25'sd128 <<< shift;         // -128 << shift\n\n  // Comparator: check if biased is outside the limits\n  logic sat_pos, sat_neg;\n  assign sat_pos = (biased > pos_limit);\n  assign sat_neg = (biased < neg_limit);\n\n  // 4?stage barrel shifter that extracts the 8?bit result\n  logic [24:0] shifter_in;\n  assign shifter_in = biased;\n  logic [7:0]  shifted;\n  // Stage 1: shift by 8\n  logic [24:0] s1;\n  assign s1 = (shift[3] == 1'b0) ? shifter_in : (shifter_in >> 8);\n  // Stage 2: shift by 4\n  logic [24:0] s2;\n  assign s2 = (shift[2] == 1'b0) ? s1 : (s1 >> 4);\n  // Stage 3: shift by 2\n  logic [24:0] s3;\n  assign s3 = (shift[1] == 1'b0) ? s2 : (s2 >> 2);\n  // Stage 4: shift by 1\n  logic [24:0] s4;\n  assign s4 = (shift[0] == 1'b0) ? s3 : (s3 >> 1);\n  assign shifted = s4[7:0];\n\n  // Final output with saturation\n  always_comb begin\n    if (sat_pos)          q = 8'sd127;\n    else if (sat_neg)     q = -8'sd128;\n    else                  q = shifted;\n  end\nendmodule\n"
+  },
+  {
+   "design": "max8",
+   "goal": "delay",
+   "model": "gpt-oss-20b",
+   "ideas": 1,
+   "accepted": 1,
+   "proof": "proven",
+   "base": {
+    "area_um2": 22.66,
+    "cells": 268,
+    "delay_ps": 1087.2,
+    "power_uw": 4.925,
+    "fmax_mhz": 919.8,
+    "level": "signoff"
+   },
+   "best": {
+    "area_um2": 22.57,
+    "cells": 302,
+    "delay_ps": 468.9,
+    "power_uw": 5.252,
+    "fmax_mhz": 2132.7,
+    "level": "signoff"
+   },
+   "area_change": -0.4,
+   "delay_change": -56.9,
+   "power_change": 6.6,
+   "idea": "Use a three-level balanced tree of 4-to-2 comparators that propagate both the maximum value and its index, eliminating the loop and reducing the critical path to three comparator stages.",
+   "rtl": "module max8 (\n  input  logic [63:0] values,\n  output logic [7:0]  max_value,\n  output logic [2:0]  max_index\n);\n  // Stage 0: compare pairs of bytes\n  logic [7:0]  m0_val [3:0];\n  logic [2:0]  m0_idx [3:0];\n  always_comb begin\n    // pair 0: bytes 0 & 1\n    if (values[7:0] >= values[15:8]) begin\n      m0_val[0] = values[7:0];\n      m0_idx[0] = 3'd0;\n    end else begin\n      m0_val[0] = values[15:8];\n      m0_idx[0] = 3'd1;\n    end\n    // pair 1: bytes 2 & 3\n    if (values[23:16] >= values[31:24]) begin\n      m0_val[1] = values[23:16];\n      m0_idx[1] = 3'd2;\n    end else begin\n      m0_val[1] = values[31:24];\n      m0_idx[1] = 3'd3;\n    end\n    // pair 2: bytes 4 & 5\n    if (values[39:32] >= values[47:40]) begin\n      m0_val[2] = values[39:32];\n      m0_idx[2] = 3'd4;\n    end else begin\n      m0_val[2] = values[47:40];\n      m0_idx[2] = 3'd5;\n    end\n    // pair 3: bytes 6 & 7\n    if (values[55:48] >= values[63:56]) begin\n      m0_val[3] = values[55:48];\n      m0_idx[3] = 3'd6;\n    end else begin\n      m0_val[3] = values[63:56];\n      m0_idx[3] = 3'd7;\n    end\n  end\n\n  // Stage 1: compare results of stage 0\n  logic [7:0]  m1_val [1:0];\n  logic [2:0]  m1_idx [1:0];\n  always_comb begin\n    // compare outputs 0 and 1\n    if (m0_val[0] >= m0_val[1]) begin\n      m1_val[0] = m0_val[0];\n      m1_idx[0] = m0_idx[0];\n    end else begin\n      m1_val[0] = m0_val[1];\n      m1_idx[0] = m0_idx[1];\n    end\n    // compare outputs 2 and 3\n    if (m0_val[2] >= m0_val[3]) begin\n      m1_val[1] = m0_val[2];\n      m1_idx[1] = m0_idx[2];\n    end else begin\n      m1_val[1] = m0_val[3];\n      m1_idx[1] = m0_idx[3];\n    end\n  end\n\n  // Stage 2: final comparison\n  always_comb begin\n    if (m1_val[0] >= m1_val[1]) begin\n      max_value = m1_val[0];\n      max_index = m1_idx[0];\n    end else begin\n      max_value = m1_val[1];\n      max_index = m1_idx[1];\n    end\n  end\nendmodule\n"
+  },
+  {
+   "design": "popcount32",
+   "goal": "delay",
+   "model": "gpt-oss-20b",
+   "ideas": 1,
+   "accepted": 1,
+   "proof": "proven",
+   "base": {
+    "area_um2": 13.71,
+    "cells": 130,
+    "delay_ps": 469.4,
+    "power_uw": 3.484,
+    "fmax_mhz": 2130.6,
+    "level": "signoff"
+   },
+   "best": {
+    "area_um2": 14.11,
+    "cells": 139,
+    "delay_ps": 397.1,
+    "power_uw": 3.573,
+    "fmax_mhz": 2518.3,
+    "level": "signoff"
+   },
+   "area_change": 2.9,
+   "delay_change": -15.4,
+   "power_change": 2.6,
+   "idea": "Use a balanced carry-save prefix tree with correctly sized intermediate buses so that each adder-s output width is one bit larger than its inputs, preserving combinational correctness while keeping the area small.",
+   "rtl": "module popcount32 (\n  input  logic [31:0] a,\n  output logic [5:0]  count\n);\n  // Stage 1: 16 2?bit adders (each adds two 1?bit inputs)\n  logic [2:0] s1 [15:0];\n  genvar i;\n  generate\n    for (i = 0; i < 16; i = i + 1) begin : stage1\n      assign s1[i] = {1'b0, a[2*i+1]} + {1'b0, a[2*i]};\n    end\n  endgenerate\n\n  // Stage 2: 8 3?bit adders\n  logic [3:0] s2 [7:0];\n  generate\n    for (i = 0; i < 8; i = i + 1) begin : stage2\n      assign s2[i] = s1[2*i] + s1[2*i+1];\n    end\n  endgenerate\n\n  // Stage 3: 4 4?bit adders\n  logic [4:0] s3 [3:0];\n  generate\n    for (i = 0; i < 4; i = i + 1) begin : stage3\n      assign s3[i] = s2[2*i] + s2[2*i+1];\n    end\n  endgenerate\n\n  // Stage 4: 2 5?bit adders\n  logic [5:0] s4 [1:0];\n  generate\n    for (i = 0; i < 2; i = i + 1) begin : stage4\n      assign s4[i] = s3[2*i] + s3[2*i+1];\n    end\n  endgenerate\n\n  // Final stage: 6?bit adder\n  assign count = s4[0] + s4[1];\nendmodule\n"
+  },
+  {
+   "design": "requant8",
+   "goal": "delay",
+   "model": "gpt-oss-20b",
+   "ideas": 1,
+   "accepted": 1,
+   "proof": "proven",
+   "base": {
+    "area_um2": 26.84,
+    "cells": 342,
+    "delay_ps": 708.9,
+    "power_uw": 5.962,
+    "fmax_mhz": 1410.6,
+    "level": "signoff"
+   },
+   "best": {
+    "area_um2": 26.52,
+    "cells": 321,
+    "delay_ps": 578.8,
+    "power_uw": 5.902,
+    "fmax_mhz": 1727.7,
+    "level": "signoff"
+   },
+   "area_change": -1.2,
+   "delay_change": -18.4,
+   "power_change": -1.0,
+   "idea": "Use a single adder, a parallel-prefix comparator that checks the saturation bounds in the biased domain, and a 4-stage barrel shifter that directly extracts the 8-bit result, eliminating the intermediate signed right-shift and the two-stage comparison.",
+   "rtl": "module requant8 (\n  input  logic signed [23:0] acc,\n  input  logic        [3:0]  shift,\n  output logic signed [7:0]  q\n);\n  // Bias generation (same as original)\n  logic signed [24:0] bias, biased;\n  assign bias   = (shift == 4'd0) ? 25'sd0 : (25'sd1 <<< (shift - 4'd1));\n  assign biased = {acc[23], acc} + bias;          // 25?bit signed adder\n\n  // Saturation bounds in the biased domain\n  logic signed [24:0] pos_limit, neg_limit;\n  assign pos_limit = 25'sd127 <<< shift;          // 127 << shift\n  assign neg_limit = -25'sd128 <<< shift;         // -128 << shift\n\n  // Comparator: check if biased is outside the limits\n  logic sat_pos, sat_neg;\n  assign sat_pos = (biased > pos_limit);\n  assign sat_neg = (biased < neg_limit);\n\n  // 4?stage barrel shifter that extracts the 8?bit result\n  logic [24:0] shifter_in;\n  assign shifter_in = biased;\n  logic [7:0]  shifted;\n  // Stage 1: shift by 8\n  logic [24:0] s1;\n  assign s1 = (shift[3] == 1'b0) ? shifter_in : (shifter_in >> 8);\n  // Stage 2: shift by 4\n  logic [24:0] s2;\n  assign s2 = (shift[2] == 1'b0) ? s1 : (s1 >> 4);\n  // Stage 3: shift by 2\n  logic [24:0] s3;\n  assign s3 = (shift[1] == 1'b0) ? s2 : (s2 >> 2);\n  // Stage 4: shift by 1\n  logic [24:0] s4;\n  assign s4 = (shift[0] == 1'b0) ? s3 : (s3 >> 1);\n  assign shifted = s4[7:0];\n\n  // Final output with saturation\n  always_comb begin\n    if (sat_pos)          q = 8'sd127;\n    else if (sat_neg)     q = -8'sd128;\n    else                  q = shifted;\n  end\nendmodule\n"
+  }
+ ],
+ "ideas_tried": 128,
+ "ideas_accepted": 5,
+ "mean_change": {
+  "area": -18.1,
+  "delay": -30.2
+ },
+ "best_change": {
+  "area": -35.0,
+  "delay": -56.9
+ },
+ "outcome": {
+  "improved": 8,
+  "invalid": 43,
+  "no gain": 26,
+  "not equivalent": 51
+ }
+}
