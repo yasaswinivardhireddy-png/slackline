@@ -10,7 +10,6 @@ on:
       modes: {description: "debug modes", default: "log,trace,agent"}
       effort: {description: "reasoning effort (gpt-oss)", default: low, type: choice, options: [low, medium, high]}
       rounds: {description: "attempts per task (verilog, ppa)", default: "5"}
-      shards: {description: "number of machines", default: "12"}
       limit: {description: "tasks per machine (empty: all)", default: ""}
 
 permissions:
@@ -22,22 +21,13 @@ env:
   VERILOG_EVAL: c498220d0a52248f8e3fdffe279075215bde2da6
 
 jobs:
-  plan:
-    runs-on: ubuntu-latest
-    outputs:
-      shards: ${{ steps.list.outputs.shards }}
-    steps:
-      - id: list
-        run: echo "shards=$(seq -s, 1 ${{ inputs.shards }} | sed 's/.*/[&]/')" >> "$GITHUB_OUTPUT"
-
   shard:
-    needs: plan
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 330
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     env:
       MODEL: ${{ inputs.model }}
       SLACKLINE_TOOLS: /opt/oss-cad-suite
@@ -65,7 +55,7 @@ jobs:
       - name: Evaluate
         run: >
           python3 -m slackline.cli eval ${{ inputs.suite }} --model "$MODEL" --modes "${{ inputs.modes }}"
-          --rounds ${{ inputs.rounds }} --shard ${{ matrix.shard }}/${{ inputs.shards }} ${{ inputs.limit && format('--limit {0}', inputs.limit) || '' }}
+          --rounds ${{ inputs.rounds }} --shard ${{ matrix.shard }}/12 ${{ inputs.limit && format('--limit {0}', inputs.limit) || '' }}
           --out "${{ inputs.suite }}-$MODEL-${{ matrix.shard }}.jsonl"
       - if: always()
         run: grep -E 'print_timing.*(prompt eval|  eval)|tg =' server.log | tail -5; tail -3 server.log
