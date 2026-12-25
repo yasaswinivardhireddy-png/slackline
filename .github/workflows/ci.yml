@@ -41,7 +41,7 @@ jobs:
       - uses: actions/setup-python@v7
         with: {python-version: "3.12", cache: pip}
       - run: pip install -e ".[server,dev]"
-      - run: curl -fsSL "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/$OSS_CAD/oss-cad-suite-linux-x64-${OSS_CAD//-/}.tgz" | sudo tar -xz -C /opt
+      - run: curl -fsSL --retry 5 --retry-all-errors "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/$OSS_CAD/oss-cad-suite-linux-x64-${OSS_CAD//-/}.tgz" | sudo tar -xz -C /opt
       - run: python tools/fetch_pdk.py
       - run: pytest tests/test_tools.py tests/test_api.py -q --durations=8
 
@@ -64,7 +64,7 @@ jobs:
       - run: pip install -e ".[server,dev]"
       - run: TEST_DATABASE_URL="$SLACKLINE_DB" pytest tests/test_core.py -q
       - run: python -m tests.crash_workers --db "$SLACKLINE_DB" --jobs 2000 --workers 6 --kills 40 --out scheduler.json
-      - run: curl -fsSL "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/$OSS_CAD/oss-cad-suite-linux-x64-${OSS_CAD//-/}.tgz" | sudo tar -xz -C /opt
+      - run: curl -fsSL --retry 5 --retry-all-errors "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/$OSS_CAD/oss-cad-suite-linux-x64-${OSS_CAD//-/}.tgz" | sudo tar -xz -C /opt
       - run: python tools/fetch_pdk.py
       - name: Regression on two worker processes, unchanged rerun, and rerun after a one-line change
         run: |
@@ -92,7 +92,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: |
-          curl -fsSL "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/$OSS_CAD/oss-cad-suite-linux-x64-${OSS_CAD//-/}.tgz" | sudo tar -xz -C /opt
+          curl -fsSL --retry 5 --retry-all-errors "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/$OSS_CAD/oss-cad-suite-linux-x64-${OSS_CAD//-/}.tgz" | sudo tar -xz -C /opt
           git clone -q https://github.com/accellera-official/uvm-core /tmp/uvm && git -C /tmp/uvm checkout -q "$UVM_CORE"
           echo "/opt/oss-cad-suite/bin" >> "$GITHUB_PATH"
           echo "UVM_HOME=/tmp/uvm" >> "$GITHUB_ENV"

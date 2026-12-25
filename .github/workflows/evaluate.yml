@@ -36,8 +36,8 @@ jobs:
       - uses: actions/checkout@v7
       - name: Install the EDA tools and the model server
         run: |
-          curl -fsSL "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/$OSS_CAD/oss-cad-suite-linux-arm64-${OSS_CAD//-/}.tgz" | sudo tar -xz -C /opt
-          curl -fsSL "https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA/llama-$LLAMA-bin-ubuntu-arm64.tar.gz" | sudo tar -xz -C /opt
+          curl -fsSL --retry 5 --retry-all-errors "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/$OSS_CAD/oss-cad-suite-linux-arm64-${OSS_CAD//-/}.tgz" | sudo tar -xz -C /opt
+          curl -fsSL --retry 5 --retry-all-errors "https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA/llama-$LLAMA-bin-ubuntu-arm64.tar.gz" | sudo tar -xz -C /opt
           git clone -q https://github.com/NVlabs/verilog-eval && git -C verilog-eval checkout -q "$VERILOG_EVAL"
           python3 tools/fetch_pdk.py
       - name: Start the model

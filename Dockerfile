@@ -5,19 +5,19 @@
 FROM ubuntu:24.04 AS opensta
 ARG OPENSTA_COMMIT=7a85a23c854195bb807d25c48780316973a08e06
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    ca-certificates git wget cmake g++ make tcl-dev swig bison flex automake autotools-dev libeigen3-dev libfmt-dev zlib1g-dev
+    ca-certificates git wget cmake g++ make tcl-dev swig bison flex libfl-dev automake autotools-dev libeigen3-dev libfmt-dev zlib1g-dev
 RUN wget -q https://github.com/davidkebo/cudd/releases/download/v3.0.0/cudd-3.0.0.tar.gz -O - | tar -xz -C /tmp \
     && cd /tmp/cudd-3.0.0 && ./configure --quiet && make -s -j"$(nproc)" && make -s install
 RUN git clone -q https://github.com/parallaxsw/OpenSTA /src && git -C /src checkout -q "$OPENSTA_COMMIT" \
-    && cmake -S /src -B /build -DCMAKE_BUILD_TYPE=Release -DUSE_TCL_READLINE=OFF && cmake --build /build -j"$(nproc)" \
-    && install -s "$(find /build /src/app /src/build -name sta -type f -perm -u+x 2>/dev/null | head -1)" /usr/local/bin/sta
+    && cmake -S /src -B /build -DCMAKE_BUILD_TYPE=Release -DUSE_TCL_READLINE=OFF && cmake --build /build -j"$(nproc)" --target sta \
+    && install -s /build/sta /usr/local/bin/sta
 
 FROM ubuntu:24.04 AS suite
 ARG OSS_CAD=2026-12-24
 ARG TARGETARCH=amd64
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl
 RUN arch=$([ "$TARGETARCH" = arm64 ] && echo arm64 || echo x64) \
-    && curl -fsSL "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/$OSS_CAD/oss-cad-suite-linux-$arch-$(echo $OSS_CAD | tr -d -).tgz" \
+    && curl -fsSL --retry 5 --retry-all-errors "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/$OSS_CAD/oss-cad-suite-linux-$arch-$(echo $OSS_CAD | tr -d -).tgz" \
      | tar -xz -C /opt \
     && rm -rf /opt/oss-cad-suite/examples /opt/oss-cad-suite/share/nextpnr /opt/oss-cad-suite/share/trellis /opt/oss-cad-suite/share/gowin*
 
