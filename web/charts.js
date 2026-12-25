@@ -35,10 +35,12 @@ export function scatter(points, axes) {
   const placed = [];
   const marks = [...points].sort((a, b) => b.y - a.y).map((p) => {
     let ly = y(p.y) + 4;
-    const lx = x(p.x) + 8;
+    // A label goes to the left of its point when another point is in the way on the right.
+    const left = points.some((q) => q !== p && x(q.x) > x(p.x) && x(q.x) < x(p.x) + 74 && Math.abs(y(q.y) - y(p.y)) < 10);
+    const lx = left ? x(p.x) - 8 - 66 : x(p.x) + 8;
     while (placed.some((q) => Math.abs(q.y - ly) < 12 && Math.abs(q.x - lx) < 74)) ly += 4;
     placed.push({ x: lx, y: ly });
-    return `<circle cx="${x(p.x)}" cy="${y(p.y)}" r="5" fill="var(--accent)"><title>${text(p.label)}: ${p.x} and ${p.y}</title></circle><text class="strong" x="${lx}" y="${ly}">${text(p.label)}</text>`;
+    return `<circle cx="${x(p.x)}" cy="${y(p.y)}" r="5" fill="var(--accent)"><title>${text(p.label)}: ${p.x} and ${p.y}</title></circle><text class="strong" x="${left ? x(p.x) - 8 : lx}" y="${ly}"${left ? ' text-anchor="end"' : ""}>${text(p.label)}</text>`;
   }).join("");
   return frame(w, h, `${axes.y} against ${axes.x}`, `${grid}<text x="${w - 8}" y="${h - 4}" text-anchor="end">${axes.x}</text><text x="${left + 4}" y="${top + 8}">${axes.y}</text>${marks}`);
 }

@@ -16,11 +16,14 @@ for (const colorScheme of ["dark", "light"]) {
   page.on("pageerror", (e) => problems.push(e.message));
   page.on("console", (m) => m.type() === "error" && problems.push(m.text()));
 
+  // The first regression did real work; later ones come from the cache.
+  const runs = await (await fetch(`${base}/api/runs`)).json();
+  const busiest = runs.reduce((a, b) => (b.seconds > a.seconds ? b : a)).id;
   for (const [name, hash, ready] of [
     ["overview", "overview", "table tbody tr"],
     ["debug", "debug/sync_fifo-h2", 'svg[aria-label^="Signals"]'],
     ["ppa", "ppa", 'svg[aria-label^="critical path"]'],
-    ["flow", "flow", 'svg[aria-label^="Jobs that set"]'],
+    ["flow", `flow/${busiest}`, 'svg[aria-label^="Jobs that set"]'],
     ["models", "models", "svg"],
   ]) {
     await page.goto(`${base}/#${hash}`);

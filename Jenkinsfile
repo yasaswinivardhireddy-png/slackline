@@ -19,6 +19,8 @@ pipeline {
         SLACKLINE_DB = "sqlite:///${env.WORKSPACE}/slackline.db"
         SLACKLINE_ROOT = "${env.WORKSPACE}"
         PYTHONPATH = "${env.WORKSPACE}/src"
+        SEED_COUNT = "${params.SEEDS ?: '10'}"  // The first build of a job has no parameters yet.
+        PPA_TOLERANCE = "${params.TOLERANCE ?: '2'}"
     }
 
     stages {
@@ -35,7 +37,7 @@ pipeline {
         }
         stage('Regression') {
             steps {
-                sh 'rm -rf logs && slackline regress --seeds "$SEEDS" --revision "$GIT_COMMIT" --logs logs --out regression.json'
+                sh 'rm -rf logs && slackline regress --seeds "$SEED_COUNT" --revision "$GIT_COMMIT" --logs logs --out regression.json'
             }
             post {
                 failure { sh 'perl tools/triage.pl logs || true' }
@@ -43,7 +45,7 @@ pipeline {
             }
         }
         stage('PPA gate') {
-            steps { sh 'slackline ppa --golden results/ppa_golden.json --tolerance "$TOLERANCE" --out ppa.json' }
+            steps { sh 'slackline ppa --golden results/ppa_golden.json --tolerance "$PPA_TOLERANCE" --out ppa.json' }
             post { always { archiveArtifacts artifacts: 'ppa.json', allowEmptyArchive: true } }
         }
     }

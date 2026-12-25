@@ -65,6 +65,8 @@ async function debug(render, selected) {
       ${card("w6", "RTL, with the drivers of the wrong signal marked", code(failure.rtl, failure.lines))}
       ${card("w6", "Agent", `<div id="session" aria-live="polite"><p class="dim">The agent reads this page's evidence, asks for more signals when it needs them, and proposes a patch. A patch counts only after lint, simulation and proof.</p></div>`)}
     </div>`);
+  const pane = view.querySelector("pre"), marked = pane.querySelector(".hit");
+  if (marked) pane.scrollTop = marked.offsetTop - pane.offsetTop - 60;
   document.getElementById("bug").onchange = (event) => { location.hash = `debug/${event.target.value}`; };
   document.getElementById("agent").onclick = async (event) => {
     event.target.disabled = true;
