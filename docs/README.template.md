@@ -136,4 +136,5 @@ answers. No benchmark block is used for training.
 
 ## Licence
 
-MIT. The cell library (ASAP7, BSD-3-Clause), VerilogEval (MIT) and the UVM library (Apache-2.0) are downloaded, not included.
+MIT. The merged cell library in [pdk/](pdk) comes from ASAP7 and keeps its BSD-3-Clause licence. VerilogEval (MIT) and the UVM
+library (Apache-2.0) are downloaded when they are needed.

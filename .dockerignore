@@ -1,0 +1,7 @@
+.git
+pdk/*.lib
+data
+adapters
+**/__pycache__
+*.db*
+screenshots

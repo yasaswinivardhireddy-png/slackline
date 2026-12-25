@@ -29,6 +29,7 @@ COPY --from=suite /opt/oss-cad-suite /opt/oss-cad-suite
 WORKDIR /slackline
 COPY pyproject.toml README.md ./
 COPY tools tools
+COPY pdk pdk
 RUN python3 -m venv /opt/venv && python3 tools/fetch_pdk.py /opt/pdk/asap7_rvt_tt.lib
 COPY src src
 RUN /opt/venv/bin/pip install --no-cache-dir -e ".[server,dev]"

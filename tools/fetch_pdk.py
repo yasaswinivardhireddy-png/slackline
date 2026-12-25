@@ -1,7 +1,9 @@
-"""Downloads the ASAP7 7 nm predictive cell library (BSD-3-Clause) and merges it into one Liberty file.
+"""Provides the ASAP7 7 nm predictive cell library (BSD-3-Clause, see pdk/LICENSE.asap7) as one Liberty file.
 
-The original is split into five files. One file is easier to pass to every tool, and leaving out the largest complex gates
-cuts the load time to a third.
+    python tools/fetch_pdk.py [target]            # unpacks the copy in this repository
+    python tools/fetch_pdk.py --rebuild [target]  # makes that copy again from the original five files
+
+One file is easier to pass to every tool, and leaving out the largest complex gates cuts the load time to a third.
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ FILES = [
     "OA_RVT_TT_nldm_211120.lib.gz",
 ]
 MAX_INPUTS = 4
+PACKED = Path(__file__).resolve().parents[1] / "pdk" / "asap7_rvt_tt.lib.gz"
 
 
 def statements(body: str) -> list[str]:
@@ -97,4 +100,12 @@ def main(target: Path) -> None:
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1] if len(sys.argv) > 1 else "pdk/asap7_rvt_tt.lib"))
+    arguments = [a for a in sys.argv[1:] if a != "--rebuild"]
+    output = Path(arguments[0] if arguments else "pdk/asap7_rvt_tt.lib")
+    if "--rebuild" in sys.argv:
+        main(output)
+        PACKED.write_bytes(gzip.compress(output.read_bytes(), 9, mtime=0))
+    else:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(gzip.decompress(PACKED.read_bytes()))
+        print(f"{output}: {output.stat().st_size / 1e6:.1f} MB")
