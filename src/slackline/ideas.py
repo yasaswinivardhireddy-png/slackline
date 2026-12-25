@@ -11,7 +11,7 @@ from typing import Any
 
 from . import formal
 from .evals import module_from
-from .llm import ChatModel
+from .llm import ChatModel, ModelError
 from .ppa import Ppa, SynthesisError, measure
 from .rtl import Design, ElaborationError
 
@@ -115,7 +115,11 @@ def explore(model: ChatModel, design: Design, goal: str, rounds: int = 5, option
             + (f"\nIdeas that were already tried:\n{log}\nPropose something different.\n" if log else "")
             + f"\n```verilog\n{study.best_rtl}```"
         )
-        reply = model.chat([{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}], **(options or {}))
+        try:
+            reply = model.chat([{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}], **(options or {}))
+        except ModelError as error:
+            study.ideas.append(Idea("", "model error", detail=str(error)[:300]))
+            continue
         tokens[0] += reply.prompt_tokens
         tokens[1] += reply.completion_tokens
         text = next((line.strip() for line in reply.text.splitlines() if line.strip().startswith("Idea:")), "")[:300]

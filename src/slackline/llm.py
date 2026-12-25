@@ -45,7 +45,7 @@ class ModelError(RuntimeError):
 
 
 class OpenAIModel:
-    def __init__(self, url: str | None = None, name: str | None = None, timeout: float = 900.0) -> None:
+    def __init__(self, url: str | None = None, name: str | None = None, timeout: float = 1500.0) -> None:
         self.url = (url or os.environ.get("SLACKLINE_LLM_URL", "http://127.0.0.1:8080/v1")).rstrip("/")
         self.name = name or os.environ.get("SLACKLINE_LLM_MODEL", "local")
         self.key = os.environ.get("SLACKLINE_LLM_KEY", "none")
@@ -89,7 +89,11 @@ class OpenAIModel:
                 if error.code < 500 and error.code != 429:
                     raise ModelError(f"{error.code}: {detail}") from error
                 problem = f"{error.code}: {detail}"
-            except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+            except TimeoutError as error:  # The answer is too long. Asking again would take just as long.
+                raise ModelError(f"no answer within {self.timeout:.0f} s") from error
+            except (urllib.error.URLError, ConnectionError) as error:
+                if isinstance(getattr(error, "reason", None), TimeoutError):
+                    raise ModelError(f"no answer within {self.timeout:.0f} s") from error
                 problem = str(error)
             time.sleep(2.0 * (attempt + 1))
         raise ModelError(f"no answer from {self.url}: {problem}")

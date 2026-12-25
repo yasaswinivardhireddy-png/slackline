@@ -15,7 +15,7 @@ from typing import Any
 
 from . import formal, trace
 from . import wave as wv
-from .llm import ChatModel, Reply
+from .llm import ChatModel, ModelError, Reply
 from .rtl import Design, ElaborationError
 from .sim import SimResult, regress
 
@@ -230,7 +230,12 @@ class DebugAgent:
         ]
         current = failing  # Waveform questions are about the latest simulation.
         for _ in range(self.max_turns):
-            reply = self.model.chat(messages, tools, **self._request(outcome.patches))
+            try:
+                reply = self.model.chat(messages, tools, **self._request(outcome.patches))
+            except ModelError as error:
+                self._log(outcome, Step("error", "", str(error)[:300], 0.0), None)
+                outcome.reason = f"model error: {error}"[:300]
+                return outcome
             messages.append(reply.message or {"role": "assistant", "content": reply.text})
             if not reply.calls:
                 self._log(outcome, Step("answer", reply.text[:300], "no tool call", reply.seconds), reply)

@@ -18,7 +18,7 @@ from typing import Any
 from . import formal, mutate, rtl, sim, tools, trace
 from . import wave as wv
 from .agent import DebugAgent
-from .llm import ChatModel
+from .llm import ChatModel, ModelError
 from .rtl import Design
 
 Json = dict[str, Any]
@@ -176,7 +176,11 @@ def verilog_task(model: ChatModel, dataset: Path, name: str, rounds: int, option
     tokens = [0, 0]
     passed_at, feedback = 0, ""
     for attempt in range(1, rounds + 1):
-        reply = model.chat(messages, **options)
+        try:
+            reply = model.chat(messages, **options)
+        except ModelError as error:
+            feedback = f"model error: {error}"
+            break
         tokens[0] += reply.prompt_tokens
         tokens[1] += reply.completion_tokens
         code = module_from(reply.text)

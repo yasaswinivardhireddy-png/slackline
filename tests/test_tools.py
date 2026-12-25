@@ -10,7 +10,7 @@ import pytest
 
 from slackline import evals, flow, formal, ideas, ppa, sim, tools, trace
 from slackline.agent import DebugAgent, verify
-from slackline.llm import Reply, ToolCall
+from slackline.llm import ModelError, Reply, ToolCall
 from slackline.rtl import Design, load, load_all
 from slackline.sched import Scheduler, Worker
 from slackline.store import Store
@@ -119,6 +119,18 @@ def test_agent_uses_feedback_and_stops_at_a_verified_patch():
     assert "count" in model.seen[1] and model.seen[2].startswith("Rejected at lint")
     assert model.seen[3].startswith("Rejected by the simulation") and "+  assign full         = (count == 4'd6);" in model.seen[3]
     assert formal.equivalent(fifo().with_rtl(outcome.rtl), fifo().rtl).status == "proven"
+
+
+def test_a_model_error_ends_one_session_and_not_the_benchmark():
+    class Broken(ScriptedModel):
+        def chat(self, messages, tools=None, **options):
+            raise ModelError("no answer within 5 s")
+
+    broken = fifo("(count == DEPTH)", "(count == DEPTH - 4'd1)")
+    outcome = DebugAgent(Broken()).run(broken, fifo().rtl)
+    assert not outcome.fixed and outcome.reason.startswith("model error") and outcome.rtl == broken.rtl
+    task = next(t for t in evals.load_bugs(BENCH) if t["design"] == "sync_fifo")
+    assert evals.debug_task(Broken(), fifo(), task, "agent", {})["correct"] is False
 
 
 def test_agent_gives_up_within_its_budget():

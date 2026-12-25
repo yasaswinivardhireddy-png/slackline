@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field
 from . import evals, flow, formal, ideas, ppa, rtl, sim, telemetry, trace
 from .agent import DebugAgent, Step
 from .knowledge import Knowledge, index_project
-from .llm import ChatModel, ModelError, OpenAIModel
+from .llm import ChatModel, OpenAIModel
 from .rtl import Design
 from .sched import Scheduler
 from .store import Store, now
@@ -183,7 +183,7 @@ def create_app(root: Path, store: Store, model: ChatModel | None = None) -> Fast
                 before, after = trace.changed_lines(broken.rtl, outcome.rtl)
                 signal = sim.regress(broken, design.rtl, range(1, 4)).mismatches[0].signal
                 knowledge.remember_fix(design.name, signal, cause, before, after)
-        except (ModelError, OSError) as error:
+        except OSError as error:
             cause = str(error)[:500]
         store.run(
             "UPDATE sessions SET state = ?, root_cause = ?, patch = ?, finished = ? WHERE id = ?",
